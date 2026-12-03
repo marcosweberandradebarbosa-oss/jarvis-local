@@ -1,0 +1,6 @@
+*.wav
+*.onnx
+*.onnx.json
+__pycache__/
+*.pyc
+.cache/
