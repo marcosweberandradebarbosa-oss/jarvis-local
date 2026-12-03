@@ -1,3 +1,4 @@
+from acoes import tentar_acao
 import os, queue, subprocess, threading, time
 from datetime import datetime
 import requests, winsound
@@ -172,13 +173,15 @@ class JarvisApp(ctk.CTk):
             self.finalizar()
 
     def responder(self, pergunta):
-        self.fila.put(("chat", "voce", pergunta))
-        self.fila.put(("status", "Pensando...", None))
-        resposta = self.pensar(pergunta)
-        self.fila.put(("chat", "jarvis", resposta))
-        self.fila.put(("status", "Falando...", None))
-        self.falar(resposta)
-        self.finalizar()
+    	self.fila.put(("chat", "voce", pergunta))
+    	resposta = tentar_acao(pergunta)          # primeiro: é um pedido de abrir algo?
+    	if resposta is None:                      # não era, então vai para o Llama
+        	self.fila.put(("status", "Pensando...", None))
+        	resposta = self.pensar(pergunta)
+    	self.fila.put(("chat", "jarvis", resposta))
+    	self.fila.put(("status", "Falando...", None))
+    	self.falar(resposta)
+    	self.finalizar()
 
     def finalizar(self):
         self.fila.put(("status", "Pronto", None))
