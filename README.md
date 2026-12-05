@@ -22,3 +22,6 @@ Aperte ENTER, espere meio segundo e fale. Digite "sair" para encerrar.
 
 ## Limitações
 Modelos pequenos inventam fatos. Não use para informações críticas.
+
+## Como usar
+que horas são, pesquisa "assunto que vc quer pesquisar" no google, abre a calculadora, abre youtube
