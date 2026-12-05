@@ -7,12 +7,15 @@ from acoes import tentar_acao
 from info import tentar_info
 from escuta import esperar_duas_palmas, gravar_ate_silencio, medir_ruido
 from confirmacao import interpretar_resposta
+import servidor
 
 # ---------- CONFIGURAÇÕES ----------
 MODELO_IA = "llama3.2:3b"
 VOZ = "pt_BR-cadu-medium.onnx"
 WHISPER = "base"
 CONFIRMAR_POR_VOZ = True   # False = envia direto, sem perguntar (só vale para voz)
+SERVIDOR_CELULAR = True    # False = não liga o servidor do celular
+PASTA = os.path.dirname(os.path.abspath(__file__))
 # -----------------------------------
 
 os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
@@ -29,6 +32,8 @@ CORES_STATUS = {
     "Pensando...": "#ff9f43",
     "Falando...": "#00e5ff",
     "Cancelando...": "#ff5c5c",
+    "Celular: transcrevendo...": "#ff9f43",
+    "Celular: pensando...": "#ff9f43",
     "Erro": "#ff5c5c",
 }
 
@@ -56,6 +61,7 @@ class JarvisApp(ctk.CTk):
         self.stt = None
         self.palmas_on = True
         self.cancelado = False
+        self.trava = threading.Lock()
         self.historico = [{"role": "system", "content": prompt_sistema()}]
 
         # --- Estado ---
@@ -111,6 +117,8 @@ class JarvisApp(ctk.CTk):
         self.after(100, self.processar_fila)
         threading.Thread(target=self.carregar_whisper, daemon=True).start()
         threading.Thread(target=self.loop_palmas, daemon=True).start()
+        if SERVIDOR_CELULAR:
+            threading.Thread(target=self.iniciar_servidor, daemon=True).start()
 
     # ---------- Interface (sempre na thread principal) ----------
     def processar_fila(self):
@@ -320,25 +328,100 @@ class JarvisApp(ctk.CTk):
             del self.historico[1:3]
         return resposta
 
+    def gerar_voz(self, texto, arquivo):
+        """Gera o áudio com o Piper e devolve o caminho completo do .wav."""
+        caminho = os.path.join(PASTA, arquivo)
+        env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+        subprocess.run(["python", "-m", "piper", "--model", os.path.join(PASTA, VOZ),
+                        "--output_file", caminho],
+                       input=texto.encode("utf-8"), env=env, check=True,
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+        return caminho
+
     def falar(self, texto):
         if self.cancelado:
             return
-        env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
-        subprocess.run(["python", "-m", "piper", "--model", VOZ,
-                        "--output_file", "fala.wav"],
-                       input=texto.encode("utf-8"), env=env, check=True,
-                       creationflags=subprocess.CREATE_NO_WINDOW)
+        caminho = self.gerar_voz(texto, "fala.wav")
         if self.cancelado:
             return
-        with wave.open("fala.wav", "rb") as w:
+        with wave.open(caminho, "rb") as w:
             duracao = w.getnframes() / w.getframerate()
-        winsound.PlaySound("fala.wav", winsound.SND_FILENAME | winsound.SND_ASYNC)
+        winsound.PlaySound(caminho, winsound.SND_FILENAME | winsound.SND_ASYNC)
         fim = time.time() + duracao + 0.3
         while time.time() < fim and not self.cancelado:
             time.sleep(0.05)
         if self.cancelado:
             winsound.PlaySound(None, winsound.SND_PURGE)
 
+    # ---------- Celular (chamado pelo servidor.py) ----------
+    def iniciar_servidor(self):
+        try:
+            r = servidor.iniciar(self)
+        except Exception as e:
+            self.fila.put(("chat", "sistema", f"Servidor do celular não iniciou: {e}"))
+            return
+        for erro in r["erros"]:
+            self.fila.put(("chat", "sistema", f"Servidor do celular: não consegui abrir {erro}"))
+        if r["ip"] and r["ip"] in r["ativos"]:
+            self.fila.put(("chat", "sistema",
+                           f"Celular: abra http://{r['ip']}:{r['porta']} e use o token {r['token']}"))
+        elif r["ativos"]:
+            self.fila.put(("chat", "sistema",
+                           "Servidor do celular ligado só neste PC (Tailscale não encontrado)."))
+
+    def reservar(self):
+        """Marca o Jarvis como ocupado para um pedido do celular. False se já estiver em uso."""
+        with self.trava:
+            if self.ocupado:
+                return False
+            self.ocupado = True
+        self.cancelado = False
+        self.fila.put(("livre", False, None))
+        return True
+
+    def liberar(self):
+        self.cancelado = False
+        self.fila.put(("status", "Pronto", None))
+        self.fila.put(("livre", True, None))
+
+    def remoto_transcrever(self, caminho):
+        if self.stt is None:
+            return "carregando", None
+        if not self.reservar():
+            return "ocupado", None
+        try:
+            self.fila.put(("status", "Celular: transcrevendo...", None))
+            segs, _ = self.stt.transcribe(caminho, language="pt", vad_filter=True)
+            texto = " ".join(s.text for s in segs).strip()
+            return "ok", texto
+        finally:
+            self.liberar()
+
+    def remoto_perguntar(self, texto):
+        if not self.reservar():
+            return "ocupado", None, None
+        try:
+            self.fila.put(("chat", "voce", f"[celular] {texto}"))
+            self.fila.put(("status", "Celular: pensando...", None))
+            resposta = tentar_info(texto)
+            if resposta is None:
+                resposta = tentar_acao(texto)
+            if resposta is None:
+                resposta = self.pensar(texto)
+            if self.cancelado:
+                self.fila.put(("chat", "sistema", "Pedido do celular cancelado."))
+                return "cancelado", None, None
+            resposta = resposta or "Não tenho uma resposta para isso."
+            self.fila.put(("chat", "jarvis", resposta))
+            caminho = self.gerar_voz(resposta, "fala_celular.wav")
+            with open(caminho, "rb") as f:
+                audio = f.read()
+            return "ok", resposta, audio
+        except Exception as e:
+            self.fila.put(("chat", "sistema", f"Erro no pedido do celular: {e}"))
+            return "erro", str(e), None
+        finally:
+            self.liberar()
 
 if __name__ == "__main__":
     JarvisApp().mainloop()
