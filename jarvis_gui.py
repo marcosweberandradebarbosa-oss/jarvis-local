@@ -2,11 +2,13 @@ import os, queue, subprocess, threading, time, wave
 from datetime import datetime
 import requests, winsound
 import customtkinter as ctk
+from tkinter import filedialog
 from faster_whisper import WhisperModel
 from acoes import tentar_acao
 from info import tentar_info
 from escuta import esperar_duas_palmas, gravar_ate_silencio, medir_ruido
 from confirmacao import interpretar_resposta
+import documentos
 import servidor
 
 # ---------- CONFIGURAÇÕES ----------
@@ -15,6 +17,7 @@ VOZ = "pt_BR-cadu-medium.onnx"
 WHISPER = "base"
 CONFIRMAR_POR_VOZ = True   # False = envia direto, sem perguntar (só vale para voz)
 SERVIDOR_CELULAR = True    # False = não liga o servidor do celular
+NUM_CTX = 4096             # memória de contexto do Llama (igual em todas as chamadas, para não recarregar o modelo)
 PASTA = os.path.dirname(os.path.abspath(__file__))
 # -----------------------------------
 
@@ -30,6 +33,7 @@ CORES_STATUS = {
     "Confirmando...": "#f5c542",
     "Diga sim ou não...": "#3ddc84",
     "Pensando...": "#ff9f43",
+    "Lendo documento...": "#ff9f43",
     "Falando...": "#00e5ff",
     "Cancelando...": "#ff5c5c",
     "Celular: transcrevendo...": "#ff9f43",
@@ -61,6 +65,8 @@ class JarvisApp(ctk.CTk):
         self.stt = None
         self.palmas_on = True
         self.cancelado = False
+        self.doc_atual = None
+        self.modo_doc = True
         self.trava = threading.Lock()
         self.historico = [{"role": "system", "content": prompt_sistema()}]
 
@@ -74,6 +80,26 @@ class JarvisApp(ctk.CTk):
                                        command=self.alternar_palmas)
         self.sw_palmas.select()
         self.sw_palmas.pack(pady=(0, 5))
+
+        # --- Documento ---
+        linha_doc = ctk.CTkFrame(self, fg_color="transparent")
+        linha_doc.pack(fill="x", padx=20, pady=(0, 5))
+        self.btn_arquivo = ctk.CTkButton(linha_doc, text="Escolher arquivo", width=140,
+                                         height=32, command=self.escolher_arquivo,
+                                         state="disabled")
+        self.btn_arquivo.pack(side="left")
+        self.btn_esquecer = ctk.CTkButton(linha_doc, text="Esquecer", width=80, height=32,
+                                          fg_color="#2b2b2b", hover_color="#3a3a3a",
+                                          command=self.esquecer_documento)
+        self.btn_esquecer.pack(side="right")
+        self.lbl_doc = ctk.CTkLabel(linha_doc, text="Nenhum documento carregado",
+                                    anchor="w", text_color="#aaaaaa")
+        self.lbl_doc.pack(side="left", padx=10, fill="x", expand=True)
+
+        self.sw_modo_doc = ctk.CTkSwitch(self, text="Responder perguntas pelo documento carregado",
+                                         command=self.alternar_modo_doc)
+        self.sw_modo_doc.select()
+        self.sw_modo_doc.pack(pady=(0, 5))
 
         # --- Conversa ---
         self.chat = ctk.CTkTextbox(self, wrap="word", font=ctk.CTkFont(size=15),
@@ -134,7 +160,10 @@ class JarvisApp(ctk.CTk):
                     estado = "normal" if a else "disabled"
                     self.btn_falar.configure(state=estado)
                     self.btn_enviar.configure(state=estado)
+                    self.btn_arquivo.configure(state=estado)
                     self.btn_cancelar.configure(state="disabled" if a else "normal")
+                elif tipo == "doc":
+                    self.mostrar_documento(a)
         except queue.Empty:
             pass
         self.after(100, self.processar_fila)
@@ -167,6 +196,50 @@ class JarvisApp(ctk.CTk):
         self.cancelado = False
         self.fila.put(("livre", False, None))
         threading.Thread(target=self.fluxo_texto, args=(texto,), daemon=True).start()
+
+    def mostrar_documento(self, nome):
+        if nome:
+            if len(nome) > 40:
+                nome = nome[:37] + "..."
+            self.lbl_doc.configure(text="Documento: " + nome, text_color="#9ad1ff")
+        else:
+            self.lbl_doc.configure(text="Nenhum documento carregado", text_color="#aaaaaa")
+
+    def alternar_modo_doc(self):
+        self.modo_doc = bool(self.sw_modo_doc.get())
+
+    def esquecer_documento(self):
+        self.doc_atual = None
+        self.mostrar_documento(None)
+
+    def escolher_arquivo(self):
+        if not self.reservar():                 # trava as palmas enquanto a janela está aberta
+            return
+        caminho = filedialog.askopenfilename(
+            parent=self, title="Escolha um documento",
+            filetypes=[("Documentos", "*.pdf *.docx *.xlsx *.txt *.md *.csv *.json *.log"),
+                       ("Todos os arquivos", "*.*")])
+        if not caminho:
+            self.liberar()
+            return
+        threading.Thread(target=self.carregar_arquivo, args=(caminho,), daemon=True).start()
+
+    def carregar_arquivo(self, caminho):
+        try:
+            self.fila.put(("status", "Lendo documento...", None))
+            doc = documentos.carregar(caminho)
+            self.doc_atual = doc
+            self.fila.put(("doc", doc["nome"], None))
+            aviso = (" " + doc["aviso"]) if doc["aviso"] else ""
+            self.fila.put(("chat", "sistema",
+                           f"Documento carregado: {doc['nome']} ({len(doc['texto'])} caracteres)."
+                           f"{aviso} Peça um resumo ou faça uma pergunta sobre ele."))
+        except documentos.ErroDocumento as e:
+            self.fila.put(("chat", "sistema", str(e)))
+        except Exception as e:
+            self.fila.put(("chat", "sistema", f"Erro ao ler o arquivo: {e}"))
+        finally:
+            self.liberar()
 
     def alternar_palmas(self):
         self.palmas_on = bool(self.sw_palmas.get())
@@ -289,7 +362,13 @@ class JarvisApp(ctk.CTk):
     def responder(self, pergunta, mostrar=True):
         if mostrar:
             self.fila.put(("chat", "voce", pergunta))
-        resposta = tentar_info(pergunta)          # pesquisa, hora, data ou clima?
+        resposta = None
+        doc_ativo = self.doc_atual is not None and self.modo_doc
+        if (documentos.parece_pedido(pergunta, self.doc_atual)
+                or (doc_ativo and not documentos.parece_assunto_do_pc(pergunta))):
+            resposta = self.tentar_documento(pergunta, forcar=doc_ativo)
+        if resposta is None:
+            resposta = tentar_info(pergunta)      # pesquisa, hora, data ou clima?
         if resposta is None:
             resposta = tentar_acao(pergunta)      # abrir programa ou site?
         if resposta is None:                      # nenhum dos dois: vai para o Llama
@@ -298,6 +377,7 @@ class JarvisApp(ctk.CTk):
         if self.cancelado:
             self.finalizar()
             return
+        resposta = resposta or "Não tenho uma resposta para isso."
         self.fila.put(("chat", "jarvis", resposta))
         self.fila.put(("status", "Falando...", None))
         self.falar(resposta)
@@ -310,12 +390,54 @@ class JarvisApp(ctk.CTk):
         self.fila.put(("status", "Pronto", None))
         self.fila.put(("livre", True, None))
 
+    def tentar_documento(self, pergunta, forcar=False):
+        """Analisa ou abre arquivos do PC. Devolve a resposta, ou None se não era pedido de arquivo."""
+        self.fila.put(("status", "Lendo documento...", None))
+        try:
+            pedido = documentos.preparar(pergunta, self.doc_atual, forcar)
+        except documentos.ErroDocumento as e:
+            return str(e)
+        if pedido is None:
+            return None
+        if pedido["tipo"] == "direto":
+            return pedido["resposta"]
+        doc = pedido["doc"]
+        self.doc_atual = doc
+        self.fila.put(("doc", doc["nome"], None))
+        self.fila.put(("chat", "sistema", pedido["nota"]))
+        self.fila.put(("status", "Pensando...", None))
+        return self.pensar_documento(pergunta, pedido["mensagem"], doc["nome"])
+
+    def pensar_documento(self, pergunta, mensagem, nome):
+        """Pergunta ao Llama sobre o trecho do documento (sem misturar com o histórico)."""
+        msgs = [{"role": "system", "content": documentos.PROMPT_SISTEMA},
+                {"role": "user", "content": mensagem}]
+        try:
+            r = requests.post("http://localhost:11434/api/chat", json={
+                "model": MODELO_IA, "messages": msgs, "stream": False,
+                "keep_alive": "10m",
+                "options": {"num_ctx": NUM_CTX, "temperature": 0.2, "num_predict": 350}},
+                timeout=900).json()
+            resposta = r["message"]["content"].strip()
+        except Exception:
+            return "Não consegui falar com o Ollama. Confira se ele está aberto."
+        if self.cancelado:
+            return ""
+        # guarda só a pergunta e a resposta (sem o texto do arquivo) para a conversa continuar
+        self.historico.append({"role": "user",
+                               "content": f'(sobre o arquivo "{nome}") {pergunta}'})
+        self.historico.append({"role": "assistant", "content": resposta})
+        while len(self.historico) > 11:
+            del self.historico[1:3]
+        return resposta
+
     def pensar(self, texto):
         self.historico.append({"role": "user", "content": texto})
         try:
             r = requests.post("http://localhost:11434/api/chat", json={
                 "model": MODELO_IA, "messages": self.historico,
-                "stream": False, "keep_alive": "10m"}, timeout=180).json()
+                "stream": False, "keep_alive": "10m",
+                "options": {"num_ctx": NUM_CTX}}, timeout=180).json()
             resposta = r["message"]["content"]
         except Exception:
             self.historico.pop()
@@ -403,7 +525,11 @@ class JarvisApp(ctk.CTk):
         try:
             self.fila.put(("chat", "voce", f"[celular] {texto}"))
             self.fila.put(("status", "Celular: pensando...", None))
-            resposta = tentar_info(texto)
+            resposta = None
+            if documentos.parece_pedido(texto):
+                resposta = "Por segurança, a análise de arquivos só funciona no PC."
+            if resposta is None:
+                resposta = tentar_info(texto)
             if resposta is None:
                 resposta = tentar_acao(texto)
             if resposta is None:
