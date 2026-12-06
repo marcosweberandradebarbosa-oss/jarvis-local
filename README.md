@@ -16,7 +16,7 @@ Fluxo: Microfone -> Whisper -> Ollama -> Piper
 4. Baixe a voz: python -m piper.download_voices pt_BR-cadu-medium
 
 ## Uso
-python jarvis.py
+python jarvis_gui.py
 
 Aperte ENTER, espere meio segundo e fale. Digite "sair" para encerrar.
 
