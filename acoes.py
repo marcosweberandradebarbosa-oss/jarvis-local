@@ -12,6 +12,11 @@ PROGRAMAS = {
     "navegador": r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
     "brave": r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
     "steam": "steam://open/main",
+    "spotify": r"C:\Users\Marcos_e_Lucas\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Brave Apps\Spotify.lnk",
+    "minecraft": r"C:\Users\Marcos_e_Lucas\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\SKlauncher",
+    "discord": r"C:\Users\Marcos_e_Lucas\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Brave Apps\Discord.lnk",
+    "vscode": r"C:\Users\Marcos_e_Lucas\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Visual Studio Code\Visual Studio Code.lnk",
+    "github": r"C:\Users\Marcos_e_Lucas\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Brave Apps\GitHub.lnk",
 }
 
 SITES = {
@@ -21,7 +26,7 @@ SITES = {
 }
 # --------------------------------------------------
 
-VERBOS = ("abr", "inici", "execut", "lanc")  # abre, abra, abrir, inicia, executa, lança
+VERBOS = ("abr", "inici", "execute", "lança")  # abre, abra, abrir, inicia, executa, lança
 
 
 def normalizar(texto):
