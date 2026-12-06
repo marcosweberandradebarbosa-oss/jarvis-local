@@ -11,6 +11,7 @@ from confirmacao import interpretar_resposta
 import documentos
 import lembretes
 import servidor
+import voz_jarvis
 
 # ---------- CONFIGURAÇÕES ----------
 MODELO_IA = "llama3.2:3b"
@@ -25,6 +26,8 @@ PASTA = os.path.dirname(os.path.abspath(__file__))
 os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
 
 AZUL = "#1f9fff"
+LARGURA_BARRA = 270        # largura da barra lateral aberta (em pixels)
+COR_BARRA = "#1c1c1c"
 CORES_STATUS = {
     "Carregando...": "#888888",
     "Pronto": AZUL,
@@ -58,8 +61,8 @@ class JarvisApp(ctk.CTk):
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("blue")
         self.title("Jarvis")
-        self.geometry("620x760")
-        self.minsize(480, 600)
+        self.geometry("930x760")
+        self.minsize(700, 600)
 
         self.fila = queue.Queue()
         self.ocupado = True
@@ -68,42 +71,103 @@ class JarvisApp(ctk.CTk):
         self.cancelado = False
         self.doc_atual = None
         self.modo_doc = True
+        self.barra_aberta = True
+        self._animando = False
+        self._assinatura_agenda = None
         self.trava = threading.Lock()
         self.historico = [{"role": "system", "content": prompt_sistema()}]
 
-        # --- Estado ---
-        self.lbl_status = ctk.CTkLabel(self, text="Carregando...",
-                                       font=ctk.CTkFont(size=22, weight="bold"),
-                                       text_color=CORES_STATUS["Carregando..."])
-        self.lbl_status.pack(pady=(20, 5))
+        self.grid_rowconfigure(0, weight=1)
+        self.grid_columnconfigure(1, weight=1)
+        self.criar_barra_lateral()
+        self.criar_area_principal()
 
-        self.sw_palmas = ctk.CTkSwitch(self, text="Ativar por 2 palmas",
-                                       command=self.alternar_palmas)
-        self.sw_palmas.select()
-        self.sw_palmas.pack(pady=(0, 5))
+        self.bind("<Escape>", lambda e: self.cancelar())
+        self.bind("<Control-b>", lambda e: self.alternar_barra())
+
+        self.after(100, self.processar_fila)
+        self.after(500, self.ciclo_agenda)
+        threading.Thread(target=self.carregar_whisper, daemon=True).start()
+        threading.Thread(target=self.loop_palmas, daemon=True).start()
+        threading.Thread(target=self.loop_agendador, daemon=True).start()
+        if SERVIDOR_CELULAR:
+            threading.Thread(target=self.iniciar_servidor, daemon=True).start()
+
+    # ---------- Montagem da janela ----------
+    def _titulo_secao(self, pai, texto):
+        ctk.CTkLabel(pai, text=texto, anchor="w", text_color="#8a8a8a",
+                     font=ctk.CTkFont(size=12, weight="bold")).pack(
+                         fill="x", padx=16, pady=(18, 6))
+
+    def criar_barra_lateral(self):
+        """Barra à esquerda que expande e contrai (botão ☰ ou Ctrl+B)."""
+        self.barra = ctk.CTkFrame(self, width=LARGURA_BARRA, corner_radius=0,
+                                  fg_color=COR_BARRA)
+        self.barra.grid(row=0, column=0, sticky="ns")
+        # O conteúdo tem largura fixa: quando a barra encolhe, ele só é cortado
+        # (em vez de ficar espremido).
+        c = ctk.CTkFrame(self.barra, width=LARGURA_BARRA, corner_radius=0, fg_color=COR_BARRA)
+        c.place(x=0, y=0, relheight=1)      # no customtkinter, a largura vai no construtor
+        self.barra_conteudo = c
+        largura_texto = LARGURA_BARRA - 40
 
         # --- Documento ---
-        linha_doc = ctk.CTkFrame(self, fg_color="transparent")
-        linha_doc.pack(fill="x", padx=20, pady=(0, 5))
-        self.btn_arquivo = ctk.CTkButton(linha_doc, text="Escolher arquivo", width=140,
-                                         height=32, command=self.escolher_arquivo,
-                                         state="disabled")
-        self.btn_arquivo.pack(side="left")
-        self.btn_esquecer = ctk.CTkButton(linha_doc, text="Esquecer", width=80, height=32,
+        self._titulo_secao(c, "DOCUMENTO")
+        self.btn_arquivo = ctk.CTkButton(c, text="Escolher arquivo", height=34,
+                                         command=self.escolher_arquivo, state="disabled")
+        self.btn_arquivo.pack(fill="x", padx=16)
+        self.lbl_doc = ctk.CTkLabel(c, text="Nenhum documento carregado", anchor="w",
+                                    justify="left", wraplength=largura_texto,
+                                    text_color="#aaaaaa")
+        self.lbl_doc.pack(fill="x", padx=16, pady=(8, 4))
+        self.btn_esquecer = ctk.CTkButton(c, text="Esquecer documento", height=30,
                                           fg_color="#2b2b2b", hover_color="#3a3a3a",
                                           command=self.esquecer_documento)
-        self.btn_esquecer.pack(side="right")
-        self.lbl_doc = ctk.CTkLabel(linha_doc, text="Nenhum documento carregado",
-                                    anchor="w", text_color="#aaaaaa")
-        self.lbl_doc.pack(side="left", padx=10, fill="x", expand=True)
-
-        self.sw_modo_doc = ctk.CTkSwitch(self, text="Responder perguntas pelo documento carregado",
+        self.btn_esquecer.pack(fill="x", padx=16)
+        self.sw_modo_doc = ctk.CTkSwitch(c, text="Responder pelo documento",
                                          command=self.alternar_modo_doc)
         self.sw_modo_doc.select()
-        self.sw_modo_doc.pack(pady=(0, 5))
+        self.sw_modo_doc.pack(anchor="w", padx=16, pady=(10, 0))
+
+        # --- Alarmes e lembretes ---
+        self._titulo_secao(c, "ALARMES E LEMBRETES")
+        self.lista_agenda = ctk.CTkScrollableFrame(c, fg_color="#232323", corner_radius=8)
+        self.lista_agenda.pack(fill="both", expand=True, padx=16)
+        ctk.CTkLabel(c, text='Diga: "me lembre de ... daqui a 10 minutos"', anchor="w",
+                     justify="left", wraplength=largura_texto, text_color="#777777",
+                     font=ctk.CTkFont(size=11)).pack(fill="x", padx=16, pady=(6, 0))
 
         # --- Conversa ---
-        self.chat = ctk.CTkTextbox(self, wrap="word", font=ctk.CTkFont(size=15),
+        self._titulo_secao(c, "CONVERSA")
+        self.btn_limpar = ctk.CTkButton(c, text="Limpar conversa", height=32,
+                                        fg_color="#2b2b2b", hover_color="#3a3a3a",
+                                        command=self.limpar)
+        self.btn_limpar.pack(fill="x", padx=16, pady=(0, 16))
+
+    def criar_area_principal(self):
+        p = ctk.CTkFrame(self, fg_color="transparent", corner_radius=0)
+        p.grid(row=0, column=1, sticky="nsew")
+
+        # --- Topo: botão da barra + estado ---
+        topo = ctk.CTkFrame(p, fg_color="transparent")
+        topo.pack(fill="x", padx=12, pady=(14, 0))
+        self.btn_barra = ctk.CTkButton(topo, text="☰", width=40, height=36,
+                                       font=ctk.CTkFont(size=18), fg_color="#2b2b2b",
+                                       hover_color="#3a3a3a", command=self.alternar_barra)
+        self.btn_barra.pack(side="left")
+        ctk.CTkFrame(topo, width=40, height=36, fg_color="transparent").pack(side="right")
+        self.lbl_status = ctk.CTkLabel(topo, text="Carregando...",
+                                       font=ctk.CTkFont(size=22, weight="bold"),
+                                       text_color=CORES_STATUS["Carregando..."])
+        self.lbl_status.pack(side="left", expand=True)
+
+        self.sw_palmas = ctk.CTkSwitch(p, text="Ativar por 2 palmas",
+                                       command=self.alternar_palmas)
+        self.sw_palmas.select()
+        self.sw_palmas.pack(pady=(4, 5))
+
+        # --- Conversa ---
+        self.chat = ctk.CTkTextbox(p, wrap="word", font=ctk.CTkFont(size=15),
                                    state="disabled")
         self.chat.pack(fill="both", expand=True, padx=20, pady=10)
         self.chat.tag_config("voce", foreground="#9ad1ff")
@@ -111,23 +175,22 @@ class JarvisApp(ctk.CTk):
         self.chat.tag_config("sistema", foreground="#ff9f9f")
 
         # --- Botão falar ---
-        self.btn_falar = ctk.CTkButton(self, text="FALAR", height=60,
+        self.btn_falar = ctk.CTkButton(p, text="FALAR", height=60,
                                        font=ctk.CTkFont(size=20, weight="bold"),
                                        fg_color=AZUL, hover_color="#0f7acc",
                                        command=self.clicou_falar, state="disabled")
         self.btn_falar.pack(fill="x", padx=20, pady=5)
 
         # --- Botão cancelar ---
-        self.btn_cancelar = ctk.CTkButton(self, text="CANCELAR", height=40,
+        self.btn_cancelar = ctk.CTkButton(p, text="CANCELAR", height=40,
                                           font=ctk.CTkFont(size=15, weight="bold"),
                                           fg_color="#c0392b", hover_color="#962d22",
                                           command=self.cancelar, state="disabled")
         self.btn_cancelar.pack(fill="x", padx=20, pady=(0, 5))
-        self.bind("<Escape>", lambda e: self.cancelar())
 
         # --- Campo de texto ---
-        linha = ctk.CTkFrame(self, fg_color="transparent")
-        linha.pack(fill="x", padx=20, pady=(5, 5))
+        linha = ctk.CTkFrame(p, fg_color="transparent")
+        linha.pack(fill="x", padx=20, pady=(5, 15))
         self.entrada = ctk.CTkEntry(linha, placeholder_text="Ou digite aqui e aperte Enter...",
                                     height=40)
         self.entrada.pack(side="left", fill="x", expand=True)
@@ -136,17 +199,69 @@ class JarvisApp(ctk.CTk):
                                         command=self.clicou_enviar, state="disabled")
         self.btn_enviar.pack(side="left", padx=(8, 0))
 
-        self.btn_limpar = ctk.CTkButton(self, text="Limpar conversa", height=32,
-                                        fg_color="#2b2b2b", hover_color="#3a3a3a",
-                                        command=self.limpar)
-        self.btn_limpar.pack(pady=(5, 15))
+    # ---------- Barra lateral: abrir, fechar e lista de avisos ----------
+    def alternar_barra(self):
+        if self._animando:
+            return
+        self.barra_aberta = not self.barra_aberta
+        if self.barra_aberta:
+            self.barra.grid()                   # volta a mostrar antes de crescer
+            self.atualizar_agenda(forcar=True)
+        self._animando = True
+        self._passo_barra(0)
 
-        self.after(100, self.processar_fila)
-        threading.Thread(target=self.carregar_whisper, daemon=True).start()
-        threading.Thread(target=self.loop_palmas, daemon=True).start()
-        threading.Thread(target=self.loop_agendador, daemon=True).start()
-        if SERVIDOR_CELULAR:
-            threading.Thread(target=self.iniciar_servidor, daemon=True).start()
+    def _passo_barra(self, i, passos=10):
+        t = (i + 1) / passos
+        t = 1 - (1 - t) ** 2                    # começa rápido e desacelera no fim
+        de, ate = (0, LARGURA_BARRA) if self.barra_aberta else (LARGURA_BARRA, 0)
+        self.barra.configure(width=max(1, int(de + (ate - de) * t)))
+        if i + 1 < passos:
+            self.after(15, lambda: self._passo_barra(i + 1, passos))
+        else:
+            if not self.barra_aberta:
+                self.barra.grid_remove()
+            self._animando = False
+
+    def ciclo_agenda(self):
+        if self.barra_aberta:
+            self.atualizar_agenda()
+        self.after(3000, self.ciclo_agenda)
+
+    def atualizar_agenda(self, forcar=False):
+        """Redesenha a lista de alarmes e lembretes, só se algo mudou."""
+        try:
+            itens = lembretes.listar()
+        except Exception:
+            itens = []
+        assinatura = (datetime.now().date(),
+                      tuple((i["id"], i["quando"], i["texto"], i["repetir"]) for i in itens))
+        if assinatura == self._assinatura_agenda and not forcar:
+            return
+        self._assinatura_agenda = assinatura
+        for w in self.lista_agenda.winfo_children():
+            w.destroy()
+        if not itens:
+            ctk.CTkLabel(self.lista_agenda, text="Nada agendado.",
+                         text_color="#888888").pack(pady=12)
+            return
+        for it in itens:
+            linha = ctk.CTkFrame(self.lista_agenda, fg_color="#2b2b2b", corner_radius=6)
+            linha.pack(fill="x", padx=2, pady=3)
+            linha.grid_columnconfigure(0, weight=1)
+            texto = it["titulo"] + ("\n" + it["detalhe"] if it["detalhe"] else "")
+            ctk.CTkLabel(linha, text=texto, anchor="w", justify="left",
+                         wraplength=LARGURA_BARRA - 110,
+                         font=ctk.CTkFont(size=12)).grid(
+                             row=0, column=0, sticky="w", padx=(8, 0), pady=6)
+            ctk.CTkButton(linha, text="×", width=28, height=28,
+                          font=ctk.CTkFont(size=16), fg_color="transparent",
+                          hover_color="#c0392b",
+                          command=lambda i=it["id"]: self.apagar_aviso(i)).grid(
+                              row=0, column=1, padx=4)
+
+    def apagar_aviso(self, id_aviso):
+        lembretes.remover(id_aviso)
+        self.atualizar_agenda(forcar=True)
 
     # ---------- Interface (sempre na thread principal) ----------
     def processar_fila(self):
@@ -168,6 +283,8 @@ class JarvisApp(ctk.CTk):
                     self.mostrar_documento(a)
                 elif tipo == "alarme":
                     self.tocar_alarme(a, b)
+                elif tipo == "agenda":
+                    self.atualizar_agenda(forcar=True)
         except queue.Empty:
             pass
         self.after(100, self.processar_fila)
@@ -370,6 +487,7 @@ class JarvisApp(ctk.CTk):
         comando = lembretes.interpretar(pergunta)     # criar, listar ou cancelar alarme/lembrete?
         if comando is not None:
             resposta = lembretes.executar(comando)
+            self.fila.put(("agenda", None, None))      # atualiza a lista da barra lateral
         doc_ativo = self.doc_atual is not None and self.modo_doc
         if resposta is None and (documentos.parece_pedido(pergunta, self.doc_atual)
                                  or (doc_ativo and not documentos.parece_assunto_do_pc(pergunta))):
@@ -460,12 +578,7 @@ class JarvisApp(ctk.CTk):
     def gerar_voz(self, texto, arquivo):
         """Gera o áudio com o Piper e devolve o caminho completo do .wav."""
         caminho = os.path.join(PASTA, arquivo)
-        env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
-        subprocess.run(["python", "-m", "piper", "--model", os.path.join(PASTA, VOZ),
-                        "--output_file", caminho],
-                       input=texto.encode("utf-8"), env=env, check=True,
-                       creationflags=subprocess.CREATE_NO_WINDOW)
-        return caminho
+        return voz_jarvis.gerar_wav(texto, os.path.join(PASTA, VOZ), caminho)
 
     def falar(self, texto):
         if self.cancelado:
@@ -487,8 +600,11 @@ class JarvisApp(ctk.CTk):
         """Confere a agenda a cada segundo e avisa quando chega a hora."""
         while True:
             try:
-                for item, perdido in lembretes.coletar_vencidos():
+                vencidos = lembretes.coletar_vencidos()
+                for item, perdido in vencidos:
                     self.fila.put(("alarme", item, perdido))
+                if vencidos:
+                    self.fila.put(("agenda", None, None))
                 time.sleep(1)
             except Exception as e:
                 self.fila.put(("chat", "sistema", f"Erro na agenda de alarmes: {e}"))
@@ -520,6 +636,7 @@ class JarvisApp(ctk.CTk):
         def adiar():
             lembretes.adiar(item, lembretes.SONECA_MIN)
             self.escrever("sistema", f"Adiado por {lembretes.SONECA_MIN} minutos.")
+            self.atualizar_agenda(forcar=True)
             parar_tudo()
 
         ctk.CTkLabel(janela, text=aviso, wraplength=400,

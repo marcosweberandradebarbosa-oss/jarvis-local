@@ -847,6 +847,56 @@ def adiar(item, minutos=SONECA_MIN, agora=None):
         _salvar(itens)
 
 
+ABREV = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
+
+
+def resumo_curto(item, agora=None):
+    """Duas linhas para a lista da janela: ('Alarme · amanhã 07:00', 'texto')."""
+    agora = _agora(agora)
+    q = _dt(item)
+    rec = item.get("repetir")
+    if rec == "diario":
+        dia = "todo dia"
+    elif rec == "uteis":
+        dia = "seg a sex"
+    elif rec == "semanal":
+        dia = "toda " + ABREV[q.weekday()]
+    else:
+        delta = (q.date() - agora.date()).days
+        if delta == 0:
+            dia = "hoje"
+        elif delta == 1:
+            dia = "amanhã"
+        elif 2 <= delta <= 6:
+            dia = "%s %s" % (ABREV[q.weekday()], q.strftime("%d/%m"))
+        else:
+            dia = q.strftime("%d/%m/%Y")
+    nome = "Alarme" if item["tipo"] == "alarme" else "Lembrete"
+    texto = item.get("texto") or ""
+    return "%s · %s %s" % (nome, dia, q.strftime("%H:%M")), ("" if texto in TEXTOS_PADRAO else texto)
+
+
+def listar(agora=None):
+    """Avisos agendados em ordem de horário, prontos para mostrar na janela."""
+    agora = _agora(agora)
+    saida = []
+    for it in sorted(_carregar(), key=lambda i: i["quando"]):
+        titulo, detalhe = resumo_curto(it, agora)
+        saida.append({**it, "titulo": titulo, "detalhe": detalhe})
+    return saida
+
+
+def remover(id_aviso):
+    """Apaga um aviso pelo id. Devolve True se existia."""
+    with _trava:
+        itens = _carregar()
+        restantes = [i for i in itens if i["id"] != id_aviso]
+        if len(restantes) == len(itens):
+            return False
+        _salvar(restantes)
+        return True
+
+
 def texto_aviso(item):
     texto = (item.get("texto") or "").strip(" .")
     if item["tipo"] == "alarme":
