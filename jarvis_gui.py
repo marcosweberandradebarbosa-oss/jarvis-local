@@ -9,6 +9,7 @@ from info import tentar_info
 from escuta import esperar_duas_palmas, gravar_ate_silencio, medir_ruido
 from confirmacao import interpretar_resposta
 import documentos
+import lembretes
 import servidor
 
 # ---------- CONFIGURAÇÕES ----------
@@ -143,6 +144,7 @@ class JarvisApp(ctk.CTk):
         self.after(100, self.processar_fila)
         threading.Thread(target=self.carregar_whisper, daemon=True).start()
         threading.Thread(target=self.loop_palmas, daemon=True).start()
+        threading.Thread(target=self.loop_agendador, daemon=True).start()
         if SERVIDOR_CELULAR:
             threading.Thread(target=self.iniciar_servidor, daemon=True).start()
 
@@ -164,6 +166,8 @@ class JarvisApp(ctk.CTk):
                     self.btn_cancelar.configure(state="disabled" if a else "normal")
                 elif tipo == "doc":
                     self.mostrar_documento(a)
+                elif tipo == "alarme":
+                    self.tocar_alarme(a, b)
         except queue.Empty:
             pass
         self.after(100, self.processar_fila)
@@ -363,9 +367,12 @@ class JarvisApp(ctk.CTk):
         if mostrar:
             self.fila.put(("chat", "voce", pergunta))
         resposta = None
+        comando = lembretes.interpretar(pergunta)     # criar, listar ou cancelar alarme/lembrete?
+        if comando is not None:
+            resposta = lembretes.executar(comando)
         doc_ativo = self.doc_atual is not None and self.modo_doc
-        if (documentos.parece_pedido(pergunta, self.doc_atual)
-                or (doc_ativo and not documentos.parece_assunto_do_pc(pergunta))):
+        if resposta is None and (documentos.parece_pedido(pergunta, self.doc_atual)
+                                 or (doc_ativo and not documentos.parece_assunto_do_pc(pergunta))):
             resposta = self.tentar_documento(pergunta, forcar=doc_ativo)
         if resposta is None:
             resposta = tentar_info(pergunta)      # pesquisa, hora, data ou clima?
@@ -475,6 +482,89 @@ class JarvisApp(ctk.CTk):
         if self.cancelado:
             winsound.PlaySound(None, winsound.SND_PURGE)
 
+    # ---------- Alarmes e lembretes ----------
+    def loop_agendador(self):
+        """Confere a agenda a cada segundo e avisa quando chega a hora."""
+        while True:
+            try:
+                for item, perdido in lembretes.coletar_vencidos():
+                    self.fila.put(("alarme", item, perdido))
+                time.sleep(1)
+            except Exception as e:
+                self.fila.put(("chat", "sistema", f"Erro na agenda de alarmes: {e}"))
+                time.sleep(30)
+
+    def tocar_alarme(self, item, perdido):
+        """Chamado na thread principal quando um aviso chega na hora."""
+        aviso = lembretes.texto_aviso(item)
+        if perdido:
+            aviso = "Perdido enquanto o Jarvis estava fechado. " + aviso
+        self.escrever("sistema", aviso)
+        parar = threading.Event()
+        self.abrir_janela_alarme(item, aviso, parar)
+        if perdido:
+            winsound.MessageBeep()
+        else:
+            threading.Thread(target=self.som_alarme, args=(item, parar), daemon=True).start()
+
+    def abrir_janela_alarme(self, item, aviso, parar):
+        janela = ctk.CTkToplevel(self)
+        janela.title("Jarvis - Aviso")
+        janela.geometry("440x220")
+        janela.attributes("-topmost", True)
+
+        def parar_tudo():
+            parar.set()
+            janela.destroy()
+
+        def adiar():
+            lembretes.adiar(item, lembretes.SONECA_MIN)
+            self.escrever("sistema", f"Adiado por {lembretes.SONECA_MIN} minutos.")
+            parar_tudo()
+
+        ctk.CTkLabel(janela, text=aviso, wraplength=400,
+                     font=ctk.CTkFont(size=20, weight="bold")).pack(
+                         padx=20, pady=(25, 15), expand=True)
+        linha = ctk.CTkFrame(janela, fg_color="transparent")
+        linha.pack(pady=(0, 20))
+        ctk.CTkButton(linha, text="Parar", width=150, height=40, command=parar_tudo,
+                      fg_color="#c0392b", hover_color="#962d22").pack(side="left", padx=8)
+        ctk.CTkButton(linha, text=f"Adiar {lembretes.SONECA_MIN} min", width=150, height=40,
+                      command=adiar).pack(side="left", padx=8)
+        janela.protocol("WM_DELETE_WINDOW", parar_tudo)
+        janela.bind("<Escape>", lambda e: parar_tudo())
+        janela.lift()
+        janela.after(300, janela.focus_force)
+
+    def som_alarme(self, item, parar):
+        """Apita, fala o aviso quando o Jarvis estiver livre e, se for alarme, continua
+        apitando até você apertar Parar (no máximo uns 2 minutos)."""
+        def bipes():
+            for _ in range(3):
+                if parar.is_set():
+                    return
+                winsound.Beep(1000, 250)
+                time.sleep(0.1)
+
+        bipes()
+        limite = time.time() + 30
+        while not parar.is_set() and time.time() < limite:
+            if self.reservar():
+                try:
+                    self.fila.put(("status", "Falando...", None))
+                    self.falar(lembretes.frase_falada(item))
+                except Exception as e:
+                    self.fila.put(("chat", "sistema", f"Não consegui falar o aviso: {e}"))
+                finally:
+                    self.liberar()
+                break
+            time.sleep(0.5)
+        if item["tipo"] == "alarme":
+            for _ in range(40):
+                if parar.wait(3.0):
+                    return
+                bipes()
+
     # ---------- Celular (chamado pelo servidor.py) ----------
     def iniciar_servidor(self):
         try:
@@ -528,6 +618,8 @@ class JarvisApp(ctk.CTk):
             resposta = None
             if documentos.parece_pedido(texto):
                 resposta = "Por segurança, a análise de arquivos só funciona no PC."
+            elif lembretes.parece_pedido(texto):
+                resposta = "Alarmes e lembretes só funcionam pelo PC."
             if resposta is None:
                 resposta = tentar_info(texto)
             if resposta is None:

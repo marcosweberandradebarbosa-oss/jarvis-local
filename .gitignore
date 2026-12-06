@@ -5,3 +5,4 @@ __pycache__/
 *.pyc
 .cache/
 token_celular.txt
+lembretes.json*
