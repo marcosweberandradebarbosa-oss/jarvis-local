@@ -2,6 +2,7 @@ import os, re, unicodedata, webbrowser
 
 # ---------- SUA LISTA (edite à vontade) ----------
 # nome que você fala -> programa ou caminho completo
+# troque os caminhos dos programas para o do seu computador
 PROGRAMAS = {
     "bloco de notas": "notepad.exe",
     "calculadora": "calc.exe",

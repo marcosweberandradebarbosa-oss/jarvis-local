@@ -9,9 +9,14 @@ from info import tentar_info
 from escuta import esperar_duas_palmas, gravar_ate_silencio, medir_ruido
 from confirmacao import interpretar_resposta
 import documentos
+import criador
 import lembretes
 import servidor
 import voz_jarvis
+try:
+    import botao_energia
+except Exception:
+    botao_energia = None
 
 # ---------- CONFIGURAÇÕES ----------
 MODELO_IA = "llama3.2:3b"
@@ -28,6 +33,9 @@ os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
 AZUL = "#1f9fff"
 LARGURA_BARRA = 270        # largura da barra lateral aberta (em pixels)
 COR_BARRA = "#1c1c1c"
+EFEITO_ENERGIA = True      # False = botões comuns, sem a borda de energia
+COR_FUNDO = "#242424"      # cor de fundo da área principal (os botões se misturam com ela)
+COR_ENERGIA = "#3fb8ff"    # cor da energia nos botões da barra lateral
 CORES_STATUS = {
     "Carregando...": "#888888",
     "Pronto": AZUL,
@@ -42,6 +50,8 @@ CORES_STATUS = {
     "Cancelando...": "#ff5c5c",
     "Celular: transcrevendo...": "#ff9f43",
     "Celular: pensando...": "#ff9f43",
+    "Celular: falando...": "#00e5ff",
+    "Escrevendo o arquivo...": "#ff9f43",
     "Erro": "#ff5c5c",
 }
 
@@ -81,6 +91,9 @@ class JarvisApp(ctk.CTk):
         self.grid_columnconfigure(1, weight=1)
         self.criar_barra_lateral()
         self.criar_area_principal()
+        criador.garantir_busca(documentos)          # arquivos criados também podem ser lidos e resumidos
+        if EFEITO_ENERGIA and botao_energia is not None:
+            botao_energia.iniciar(self)
 
         self.bind("<Escape>", lambda e: self.cancelar())
         self.bind("<Control-b>", lambda e: self.alternar_barra())
@@ -94,6 +107,23 @@ class JarvisApp(ctk.CTk):
             threading.Thread(target=self.iniciar_servidor, daemon=True).start()
 
     # ---------- Montagem da janela ----------
+    def criar_botao(self, pai, fundo, energia=None, **opcoes):
+        """Botão com borda de energia. Se algo falhar, devolve um botão comum."""
+        if EFEITO_ENERGIA and botao_energia is not None:
+            try:
+                return botao_energia.BotaoEnergia(pai, fundo=fundo,
+                                                  cor_energia=energia or COR_ENERGIA, **opcoes)
+            except Exception as e:
+                print("Borda de energia desligada neste botão:", e)
+        return ctk.CTkButton(pai, **opcoes)
+
+    def abrir_pasta_arquivos(self):
+        try:
+            criador.PASTA_SAIDA.mkdir(parents=True, exist_ok=True)
+            os.startfile(str(criador.PASTA_SAIDA))
+        except Exception as e:
+            self.escrever("sistema", f"Não consegui abrir a pasta: {e}")
+
     def _titulo_secao(self, pai, texto):
         ctk.CTkLabel(pai, text=texto, anchor="w", text_color="#8a8a8a",
                      font=ctk.CTkFont(size=12, weight="bold")).pack(
@@ -113,21 +143,25 @@ class JarvisApp(ctk.CTk):
 
         # --- Documento ---
         self._titulo_secao(c, "DOCUMENTO")
-        self.btn_arquivo = ctk.CTkButton(c, text="Escolher arquivo", height=34,
-                                         command=self.escolher_arquivo, state="disabled")
+        self.btn_arquivo = self.criar_botao(c, COR_BARRA, text="Escolher arquivo", height=34,
+                                            command=self.escolher_arquivo, state="disabled")
         self.btn_arquivo.pack(fill="x", padx=16)
         self.lbl_doc = ctk.CTkLabel(c, text="Nenhum documento carregado", anchor="w",
                                     justify="left", wraplength=largura_texto,
                                     text_color="#aaaaaa")
         self.lbl_doc.pack(fill="x", padx=16, pady=(8, 4))
-        self.btn_esquecer = ctk.CTkButton(c, text="Esquecer documento", height=30,
-                                          fg_color="#2b2b2b", hover_color="#3a3a3a",
-                                          command=self.esquecer_documento)
+        self.btn_esquecer = self.criar_botao(c, COR_BARRA, text="Esquecer documento", height=30,
+                                             fg_color="#2b2b2b", hover_color="#3a3a3a",
+                                             command=self.esquecer_documento)
         self.btn_esquecer.pack(fill="x", padx=16)
         self.sw_modo_doc = ctk.CTkSwitch(c, text="Responder pelo documento",
                                          command=self.alternar_modo_doc)
         self.sw_modo_doc.select()
         self.sw_modo_doc.pack(anchor="w", padx=16, pady=(10, 0))
+        self.btn_pasta = self.criar_botao(c, COR_BARRA, text="Abrir pasta dos arquivos criados",
+                                          height=30, fg_color="#2b2b2b", hover_color="#3a3a3a",
+                                          command=self.abrir_pasta_arquivos)
+        self.btn_pasta.pack(fill="x", padx=16, pady=(10, 0))
 
         # --- Alarmes e lembretes ---
         self._titulo_secao(c, "ALARMES E LEMBRETES")
@@ -139,9 +173,9 @@ class JarvisApp(ctk.CTk):
 
         # --- Conversa ---
         self._titulo_secao(c, "CONVERSA")
-        self.btn_limpar = ctk.CTkButton(c, text="Limpar conversa", height=32,
-                                        fg_color="#2b2b2b", hover_color="#3a3a3a",
-                                        command=self.limpar)
+        self.btn_limpar = self.criar_botao(c, COR_BARRA, text="Limpar conversa", height=32,
+                                           fg_color="#2b2b2b", hover_color="#3a3a3a",
+                                           command=self.limpar)
         self.btn_limpar.pack(fill="x", padx=16, pady=(0, 16))
 
     def criar_area_principal(self):
@@ -151,11 +185,11 @@ class JarvisApp(ctk.CTk):
         # --- Topo: botão da barra + estado ---
         topo = ctk.CTkFrame(p, fg_color="transparent")
         topo.pack(fill="x", padx=12, pady=(14, 0))
-        self.btn_barra = ctk.CTkButton(topo, text="☰", width=40, height=36,
-                                       font=ctk.CTkFont(size=18), fg_color="#2b2b2b",
-                                       hover_color="#3a3a3a", command=self.alternar_barra)
+        self.btn_barra = self.criar_botao(topo, COR_FUNDO, "#00e5ff", text="☰", width=40, height=36,
+                                          font=ctk.CTkFont(size=18), fg_color="#2b2b2b",
+                                          hover_color="#3a3a3a", command=self.alternar_barra)
         self.btn_barra.pack(side="left")
-        ctk.CTkFrame(topo, width=40, height=36, fg_color="transparent").pack(side="right")
+        ctk.CTkFrame(topo, width=48, height=44, fg_color="transparent").pack(side="right")
         self.lbl_status = ctk.CTkLabel(topo, text="Carregando...",
                                        font=ctk.CTkFont(size=22, weight="bold"),
                                        text_color=CORES_STATUS["Carregando..."])
@@ -175,17 +209,17 @@ class JarvisApp(ctk.CTk):
         self.chat.tag_config("sistema", foreground="#ff9f9f")
 
         # --- Botão falar ---
-        self.btn_falar = ctk.CTkButton(p, text="FALAR", height=60,
-                                       font=ctk.CTkFont(size=20, weight="bold"),
-                                       fg_color=AZUL, hover_color="#0f7acc",
-                                       command=self.clicou_falar, state="disabled")
+        self.btn_falar = self.criar_botao(p, COR_FUNDO, "#7df9ff", text="FALAR", height=60,
+                                          font=ctk.CTkFont(size=20, weight="bold"),
+                                          fg_color=AZUL, hover_color="#0f7acc",
+                                          command=self.clicou_falar, state="disabled")
         self.btn_falar.pack(fill="x", padx=20, pady=5)
 
         # --- Botão cancelar ---
-        self.btn_cancelar = ctk.CTkButton(p, text="CANCELAR", height=40,
-                                          font=ctk.CTkFont(size=15, weight="bold"),
-                                          fg_color="#c0392b", hover_color="#962d22",
-                                          command=self.cancelar, state="disabled")
+        self.btn_cancelar = self.criar_botao(p, COR_FUNDO, "#ff8a5c", text="CANCELAR", height=40,
+                                             font=ctk.CTkFont(size=15, weight="bold"),
+                                             fg_color="#c0392b", hover_color="#962d22",
+                                             command=self.cancelar, state="disabled")
         self.btn_cancelar.pack(fill="x", padx=20, pady=(0, 5))
 
         # --- Campo de texto ---
@@ -195,8 +229,8 @@ class JarvisApp(ctk.CTk):
                                     height=40)
         self.entrada.pack(side="left", fill="x", expand=True)
         self.entrada.bind("<Return>", lambda e: self.clicou_enviar())
-        self.btn_enviar = ctk.CTkButton(linha, text="Enviar", width=80, height=40,
-                                        command=self.clicou_enviar, state="disabled")
+        self.btn_enviar = self.criar_botao(linha, COR_FUNDO, "#00e5ff", text="Enviar", width=80,
+                                           height=40, command=self.clicou_enviar, state="disabled")
         self.btn_enviar.pack(side="left", padx=(8, 0))
 
     # ---------- Barra lateral: abrir, fechar e lista de avisos ----------
@@ -488,6 +522,8 @@ class JarvisApp(ctk.CTk):
         if comando is not None:
             resposta = lembretes.executar(comando)
             self.fila.put(("agenda", None, None))      # atualiza a lista da barra lateral
+        if resposta is None:
+            resposta = self.tentar_criar_arquivo(pergunta)    # criar ou salvar um arquivo?
         doc_ativo = self.doc_atual is not None and self.modo_doc
         if resposta is None and (documentos.parece_pedido(pergunta, self.doc_atual)
                                  or (doc_ativo and not documentos.parece_assunto_do_pc(pergunta))):
@@ -514,6 +550,50 @@ class JarvisApp(ctk.CTk):
         self.cancelado = False
         self.fila.put(("status", "Pronto", None))
         self.fila.put(("livre", True, None))
+
+    def tentar_criar_arquivo(self, pergunta):
+        """Cria arquivos a pedido. Devolve a resposta, ou None se não era esse tipo de pedido."""
+        plano = criador.interpretar(pergunta, self.historico)
+        if plano is None:
+            return None
+        if plano["acao"] == "erro":
+            return plano["texto"]
+        conteudo = None
+        if plano["ia"]:
+            self.fila.put(("status", "Escrevendo o arquivo...", None))
+            self.fila.put(("chat", "sistema",
+                           "Escrevendo o texto. Em CPU isso pode levar um ou dois minutos."))
+            conteudo = self.escrever_com_ia(plano["ia"])
+            if self.cancelado:
+                return ""
+            if not conteudo:
+                return "Não consegui escrever o texto. Confira se o Ollama está aberto."
+        try:
+            caminho, aviso = criador.criar(plano, conteudo)
+        except Exception as e:
+            return f"Não consegui criar o arquivo: {e}"
+        self.fila.put(("chat", "sistema", f"Salvo em: {caminho}"))
+        resposta = f"Pronto. Criei o arquivo {caminho.stem} na pasta {caminho.parent.name}."
+        if aviso:
+            resposta += " " + aviso
+        return resposta
+
+    def escrever_com_ia(self, pedido):
+        """Pede ao Llama o texto que vai dentro do arquivo."""
+        msgs = [{"role": "system", "content":
+                 "Você escreve o conteúdo de arquivos para o usuário. Responda SOMENTE com o "
+                 "texto que deve ficar dentro do arquivo, em português do Brasil, sem comentários "
+                 "antes ou depois, sem emojis e sem blocos de código. Seja claro e objetivo, "
+                 "com no máximo 250 palavras."},
+                {"role": "user", "content": pedido}]
+        try:
+            r = requests.post("http://localhost:11434/api/chat", json={
+                "model": MODELO_IA, "messages": msgs, "stream": False, "keep_alive": "10m",
+                "options": {"num_ctx": NUM_CTX, "temperature": 0.6, "num_predict": 700}},
+                timeout=900).json()
+            return criador.limpar_resposta_ia(r["message"]["content"])
+        except Exception:
+            return ""
 
     def tentar_documento(self, pergunta, forcar=False):
         """Analisa ou abre arquivos do PC. Devolve a resposta, ou None se não era pedido de arquivo."""
@@ -713,16 +793,32 @@ class JarvisApp(ctk.CTk):
         self.fila.put(("status", "Pronto", None))
         self.fila.put(("livre", True, None))
 
-    def remoto_transcrever(self, caminho):
+    def remoto_transcrever(self, caminho, vad=True):
         if self.stt is None:
             return "carregando", None
         if not self.reservar():
             return "ocupado", None
         try:
             self.fila.put(("status", "Celular: transcrevendo...", None))
-            segs, _ = self.stt.transcribe(caminho, language="pt", vad_filter=True)
+            segs, _ = self.stt.transcribe(caminho, language="pt", vad_filter=vad)
             texto = " ".join(s.text for s in segs).strip()
             return "ok", texto
+        finally:
+            self.liberar()
+
+    def remoto_falar(self, texto):
+        """Só gera a voz de uma frase para o celular (ex.: 'Você disse ... Posso enviar?')."""
+        if not self.reservar():
+            return "ocupado", None, None
+        try:
+            self.fila.put(("status", "Celular: falando...", None))
+            caminho = self.gerar_voz(texto, "fala_celular.wav")
+            with open(caminho, "rb") as f:
+                audio = f.read()
+            return "ok", texto, audio
+        except Exception as e:
+            self.fila.put(("chat", "sistema", f"Erro ao gerar a voz do celular: {e}"))
+            return "erro", str(e), None
         finally:
             self.liberar()
 
@@ -737,6 +833,8 @@ class JarvisApp(ctk.CTk):
                 resposta = "Por segurança, a análise de arquivos só funciona no PC."
             elif lembretes.parece_pedido(texto):
                 resposta = "Alarmes e lembretes só funcionam pelo PC."
+            elif criador.parece_pedido(texto):
+                resposta = "Criar arquivos só funciona pelo PC."
             if resposta is None:
                 resposta = tentar_info(texto)
             if resposta is None:

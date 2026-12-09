@@ -2,426 +2,589 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-<meta name="theme-color" content="#0e1420">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1216">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icone-192.png">
 <title>Jarvis</title>
 <style>
-  /* ===== CORES (mexa aqui para mudar a aparência) ===== */
   :root {
-    --fundo: #0e1420;
-    --painel: #161d2b;
-    --azul: #1f9fff;
-    --ciano: #00e5ff;
-    --verde: #3ddc84;
-    --amarelo: #f5c542;
-    --laranja: #ff9f43;
-    --vermelho: #c0392b;
-    --texto: #ffffff;
-    --texto-suave: #9ad1ff;
+    --fundo: #0f1216; --painel: #171c22; --borda: #262d36;
+    --texto: #e8edf2; --suave: #8b97a4;
+    --azul: #1f9fff; --verde: #3ddc84; --amarelo: #f5c542;
+    --laranja: #ff9f43; --vermelho: #c0392b; --ciano: #00e5ff;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: var(--fundo); color: var(--texto);
-    font-family: Roboto, Arial, sans-serif; overflow: hidden; }
-  #app { position: fixed; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; }
-  header { text-align: center; padding: 14px 10px 6px; }
-  header h1 { margin: 0; font-size: 22px; letter-spacing: 4px; color: var(--azul); }
-  #status { margin-top: 6px; font-size: 16px; font-weight: bold; color: var(--azul); }
-  #chat { flex: 1; overflow-y: auto; padding: 10px 14px; margin: 6px 12px; background: var(--painel);
-    border-radius: 14px; -webkit-overflow-scrolling: touch; }
-  .msg { margin: 0 0 12px; line-height: 1.4; font-size: 15px; word-wrap: break-word; }
-  .msg.voce { color: var(--texto-suave); }
-  .msg.jarvis { color: var(--texto); }
-  .msg.sistema { color: #ff9f9f; }
-  #confirmar { margin: 0 12px 6px; padding: 12px; background: var(--painel); border: 1px solid var(--amarelo);
-    border-radius: 14px; }
-  #confirmar p { margin: 0 0 10px; font-size: 15px; }
-  .linha { display: flex; }
-  .linha > * { margin-right: 8px; }
-  .linha > *:last-child { margin-right: 0; }
-  button { border: 0; border-radius: 12px; color: #fff; font-size: 15px; font-weight: bold; padding: 12px 14px; }
-  button:disabled { opacity: 0.4; }
-  .grande { flex: 1; }
-  #btnSim { background: var(--verde); color: #08210f; }
-  #btnNao { background: #2b3446; }
-  #rodape { padding: 6px 12px 14px; }
-  #campo { flex: 1; min-width: 0; border: 1px solid #2b3446; border-radius: 12px; background: var(--painel);
-    color: #fff; font-size: 16px; padding: 12px; }
-  #btnEnviar { background: #1f6aa5; }
-  #zonaMic { text-align: center; padding: 12px 0 8px; }
-  #btnMic { width: 92px; height: 92px; border-radius: 50%; background: var(--azul); padding: 0;
-    box-shadow: 0 0 0 0 rgba(31,159,255,0.6); }
-  #btnMic svg { display: block; margin: 0 auto; }
-  #btnMic.gravando { background: var(--verde); animation: pulso 1.2s infinite; }
-  @keyframes pulso {
-    0% { box-shadow: 0 0 0 0 rgba(61,220,132,0.6); }
-    70% { box-shadow: 0 0 0 26px rgba(61,220,132,0); }
-    100% { box-shadow: 0 0 0 0 rgba(61,220,132,0); }
-  }
-  #btnCancelar { width: 100%; background: var(--vermelho); margin-top: 8px; }
-  .oculto { display: none !important; }
-  #modalToken { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0,0,0,0.85);
-    display: flex; align-items: center; justify-content: center; padding: 20px; }
-  #modalToken .caixa { background: var(--painel); border-radius: 16px; padding: 20px; width: 100%; max-width: 380px; }
-  #modalToken p { margin: 0 0 12px; line-height: 1.4; }
-  #campoToken { width: 100%; border: 1px solid #2b3446; border-radius: 12px; background: var(--fundo);
-    color: #fff; font-size: 16px; padding: 12px; margin-bottom: 12px; }
-  #erroToken { color: #ff9f9f; margin-top: 10px; min-height: 18px; }
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #app { display: flex; flex-direction: column; height: 100vh; height: 100dvh;
+    max-width: 720px; margin: 0 auto;
+    padding: calc(env(safe-area-inset-top, 0px) + 10px) 14px calc(env(safe-area-inset-bottom, 0px) + 10px); }
+  header { text-align: center; padding: 6px 0 10px; }
+  #status { font-size: 22px; font-weight: 700; color: var(--azul); }
+  #status.ok { color: var(--verde); } #status.aviso { color: var(--amarelo); }
+  #status.pensando { color: var(--laranja); } #status.falando { color: var(--ciano); }
+  #status.erro { color: #ff5c5c; } #status.palmas { color: #7fb2ff; }
+  #sub { font-size: 13px; color: var(--suave); margin-top: 2px; min-height: 17px; }
+  #chat { flex: 1; overflow-y: auto; background: var(--painel); border: 1px solid var(--borda);
+    border-radius: 12px; padding: 12px; font-size: 16px; line-height: 1.4; }
+  .m { margin: 0 0 12px; word-wrap: break-word; white-space: pre-wrap; }
+  .m.voce { color: #9ad1ff; } .m.jarvis { color: #fff; } .m.sistema { color: #ff9f9f; font-size: 14px; }
+  #medidor { display: none; position: relative; height: 12px; margin: 10px 2px 0;
+    background: var(--painel); border: 1px solid var(--borda); border-radius: 6px; overflow: hidden; }
+  #medidor.ligado { display: block; }
+  #barra { height: 100%; width: 0; background: #4a6a8a; transition: width 60ms linear; }
+  #barra.alta { background: var(--verde); }
+  #marca { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--amarelo); left: 30%; }
+  .legenda { font-size: 12px; color: var(--suave); text-align: center; margin: 4px 0 0; min-height: 15px; }
+  button { font: inherit; color: var(--texto); border: 0; border-radius: 12px; cursor: pointer; }
+  button:disabled { opacity: .4; cursor: default; }
+  #btn-escuta { width: 100%; margin-top: 10px; padding: 14px; font-size: 16px; font-weight: 600;
+    background: #232a33; border: 1px solid var(--borda); }
+  #btn-escuta.ligada { background: #14391f; border-color: var(--verde); color: #b8f5cf; }
+  .linha { display: flex; gap: 10px; margin-top: 10px; }
+  #btn-falar { flex: 2; padding: 18px; font-size: 20px; font-weight: 700; background: var(--azul); color: #00121f; }
+  #btn-cancelar { flex: 1; padding: 18px; font-size: 16px; font-weight: 700; background: var(--vermelho); }
+  #form-texto { display: flex; gap: 8px; margin-top: 10px; }
+  #texto { flex: 1; min-width: 0; padding: 12px; font-size: 16px; color: var(--texto);
+    background: var(--painel); border: 1px solid var(--borda); border-radius: 10px; }
+  #btn-enviar { padding: 0 18px; background: #1d6aa8; font-weight: 600; }
+  details { margin-top: 10px; background: var(--painel); border: 1px solid var(--borda);
+    border-radius: 12px; padding: 10px 12px; font-size: 15px; }
+  summary { cursor: pointer; color: var(--suave); }
+  .opcao { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
+  .opcao input[type=range] { flex: 1; }
+  #btn-token-trocar { margin-top: 12px; padding: 10px 14px; background: #232a33; }
+  #tela-token { margin: auto 0; padding: 20px 4px; text-align: center; }
+  #tela-token p { color: var(--suave); }
+  #token { width: 100%; padding: 14px; font-size: 18px; text-align: center; color: var(--texto);
+    background: var(--painel); border: 1px solid var(--borda); border-radius: 10px; }
+  #btn-entrar { width: 100%; margin-top: 12px; padding: 14px; font-size: 18px; font-weight: 700;
+    background: var(--azul); color: #00121f; }
+  /* Borda de energia que corre em volta dos botões (só CSS, sem gastar bateria com JavaScript) */
+  @property --ang { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+  .energia { position: relative; --cor: #3fb8ff; --meio: rgba(63, 184, 255, .55); --anel: rgba(63, 184, 255, .22); }
+  .energia::before { content: ""; position: absolute; inset: -3px; border-radius: 15px; padding: 2px;
+    pointer-events: none;
+    background: conic-gradient(from var(--ang), transparent 0 60%, var(--meio) 82%, var(--cor) 96%, #fff 100%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor; mask-composite: exclude;
+    animation: energia-gira 2.6s linear infinite; }
+  .energia::after { content: ""; position: absolute; inset: -3px; border-radius: 15px;
+    border: 2px solid var(--anel); pointer-events: none; }
+  @keyframes energia-gira { to { --ang: 360deg; } }
+  .energia:disabled::before { opacity: 0; animation-play-state: paused; }
+  .energia:disabled::after { opacity: .4; }
+  #btn-falar.energia { --cor: #7df9ff; --meio: rgba(125, 249, 255, .55); --anel: rgba(125, 249, 255, .22); }
+  #btn-cancelar.energia { --cor: #ff8a5c; --meio: rgba(255, 138, 92, .55); --anel: rgba(255, 138, 92, .22); }
+  #btn-escuta.ligada.energia { --cor: #3ddc84; --meio: rgba(61, 220, 132, .55); --anel: rgba(61, 220, 132, .25); }
+  #btn-enviar.energia, #btn-entrar.energia { --cor: #00e5ff; --meio: rgba(0, 229, 255, .55); --anel: rgba(0, 229, 255, .22); }
+  @media (prefers-reduced-motion: reduce) { .energia::before { animation: none; } }
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <div id="app">
   <header>
-    <h1>J.A.R.V.I.S</h1>
     <div id="status">Conectando...</div>
+    <div id="sub"></div>
   </header>
 
-  <div id="chat"></div>
+  <section id="tela-token" hidden>
+    <p id="aviso-token">Digite o token que aparece no chat do Jarvis no PC.</p>
+    <input id="token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="token">
+    <button id="btn-entrar" class="energia" type="button">Entrar</button>
+  </section>
 
-  <div id="confirmar" class="oculto">
-    <p id="txtConfirmar"></p>
+  <section id="tela-principal" hidden style="display:flex; flex-direction:column; flex:1; min-height:0;">
+    <div id="chat"></div>
+    <div id="medidor"><div id="barra"></div><div id="marca"></div></div>
+    <div class="legenda" id="legenda-medidor"></div>
+
+    <button id="btn-escuta" class="energia" type="button">Escutar 2 palmas: desligado</button>
     <div class="linha">
-      <button id="btnNao" class="grande">Descartar</button>
-      <button id="btnSim" class="grande">Enviar</button>
+      <button id="btn-falar" class="energia" type="button">FALAR</button>
+      <button id="btn-cancelar" class="energia" type="button" disabled>CANCELAR</button>
     </div>
-  </div>
+    <form id="form-texto" autocomplete="off">
+      <input id="texto" type="text" placeholder="Ou digite aqui..." enterkeyhint="send">
+      <button id="btn-enviar" class="energia" type="submit">Enviar</button>
+    </form>
 
-  <div id="rodape">
-    <div class="linha">
-      <input id="campo" type="text" placeholder="Ou digite aqui..." autocomplete="off">
-      <button id="btnEnviar">Enviar</button>
-    </div>
-    <div id="zonaMic">
-      <button id="btnMic" aria-label="Falar">
-        <svg viewBox="0 0 24 24" width="44" height="44" fill="#ffffff">
-          <path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/>
-        </svg>
-      </button>
-    </div>
-    <button id="btnCancelar" disabled>CANCELAR</button>
-  </div>
+    <details id="ajustes">
+      <summary>Ajustes</summary>
+      <label class="opcao"><span>Confirmar por voz antes de enviar</span>
+        <input id="opt-confirmar" type="checkbox"></label>
+      <label class="opcao"><span>Sensibilidade das palmas</span>
+        <input id="opt-sens" type="range" min="1" max="10" step="1"></label>
+      <div class="legenda">Se as palmas não funcionarem, aumente a sensibilidade. Se disparar sozinho, diminua.
+        A barra amarela do medidor é o nível que a palma precisa passar.</div>
+      <button id="btn-token-trocar" class="energia" type="button">Trocar token</button>
+    </details>
+  </section>
 </div>
-
-<div id="modalToken" class="oculto">
-  <div class="caixa">
-    <p>Digite o <b>token</b> que aparece na janela do Jarvis no PC (ou no arquivo <b>token_celular.txt</b>).</p>
-    <input id="campoToken" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="token">
-    <button id="btnSalvarToken" class="grande" style="width:100%;background:#1f9fff">Conectar</button>
-    <div id="erroToken"></div>
-  </div>
-</div>
-
-<audio id="player"></audio>
 
 <script>
+'use strict';
+
+// ====================================================================
+// NÚCLEO (sem tela): detecção de palmas e de fim de fala.
+// É o mesmo raciocínio do escuta.py do PC. Fica separado para poder ser
+// testado com áudio sintético.
+// ====================================================================
+const JANELA_MIN_MS = 120;      // mínimo entre as duas palmas (evita contar o eco)
+const JANELA_MAX_MS = 900;      // máximo entre as duas palmas
+const SENSIBILIDADE_X = 6;      // a palma precisa ser 6x mais alta que o ruído
+const FALA_X = 3;               // fala = 3x o ruído de fundo
+const FALA_MIN = 0.012;         // e nunca abaixo disso
+const GUARDA_MS = 400;          // ignora o início da gravação (som das próprias palmas / da voz do Jarvis)
+const FALA_CONTINUA_MS = 70;    // tempo seguido acima do limiar para contar como "começou a falar"
+
+function criarDetector() {
+  const d = { ruido: 0.005, anterior: 0, tPrimeira: 0, tUltima: 0 };
+
+  d.reiniciarPalmas = function (agora) { d.tPrimeira = 0; d.tUltima = agora; d.anterior = 0; };
+
+  d.limiarPalma = function (nivelMin) { return Math.max(d.ruido * SENSIBILIDADE_X, nivelMin); };
+
+  // Chamar a cada bloco de áudio. Devolve true quando ouviu duas palmas.
+  d.processarPalmas = function (nivel, agora, blocoMs, nivelMin) {
+    const limiar = d.limiarPalma(nivelMin);
+    let achou = false;
+    const subida = nivel > limiar && d.anterior < limiar * 0.5;   // subida brusca de volume
+    if (subida && agora - d.tUltima > JANELA_MIN_MS) {
+      d.tUltima = agora;
+      const dt = agora - d.tPrimeira;
+      if (d.tPrimeira && dt > JANELA_MIN_MS && dt < JANELA_MAX_MS) {
+        d.tPrimeira = 0;
+        achou = true;
+      } else {
+        d.tPrimeira = agora;
+      }
+    } else if (d.tPrimeira && agora - d.tPrimeira > JANELA_MAX_MS) {
+      d.tPrimeira = 0;
+    }
+    if (nivel < limiar) {                       // só aprende o ruído quando está calmo
+      const a = 1 - Math.pow(0.98, blocoMs / 32);
+      d.ruido = d.ruido * (1 - a) + nivel * a;
+    }
+    d.anterior = nivel;
+    return achou;
+  };
+
+  d.novaGravacao = function (agora, espera, silencio, maximo) {
+    return { inicio: agora, espera: espera, silencio: silencio, maximo: maximo,
+             tVoz: 0, tSobe: 0, fala: false };
+  };
+
+  // Chamar a cada bloco durante a gravação. Devolve true quando deve parar.
+  d.processarGravacao = function (g, nivel, agora) {
+    const t = agora - g.inicio;
+    const limiar = Math.max(d.ruido * FALA_X, FALA_MIN);
+    if (t > GUARDA_MS) {
+      if (nivel > limiar) {
+        g.tVoz = agora;
+        if (!g.tSobe) g.tSobe = agora;
+        if (agora - g.tSobe >= FALA_CONTINUA_MS) g.fala = true;
+      } else {
+        g.tSobe = 0;
+      }
+    }
+    return (!g.fala && t > g.espera) || (g.fala && agora - g.tVoz > g.silencio) || t > g.maximo;
+  };
+
+  d.definirRuido = function (niveis) {
+    if (!niveis.length) return;
+    const ord = niveis.slice().sort(function (a, b) { return a - b; });
+    d.ruido = Math.max(0.002, ord[Math.floor(ord.length * 0.2)]);    // 20º percentil, ignora picos de voz
+  };
+  return d;
+}
+// ---- FIM DO NÚCLEO ----
+
+if (typeof document !== 'undefined') {
 (function () {
-  'use strict';
 
-  // ===== AJUSTES (mexa aqui se precisar calibrar) =====
-  var SILENCIO_MS = 1200;      // silêncio que encerra a gravação
-  var ESPERA_FALA_MS = 7000;   // tempo para você começar a falar
-  var MAXIMO_MS = 25000;       // duração máxima
-  var LIMIAR_MIN = 0.02;       // volume mínimo para contar como fala
-  var LIMIAR_X = 3;            // fala = X vezes o ruído de fundo
-  // =====================================================
+const $ = function (id) { return document.getElementById(id); };
+const TIPOS = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+const detector = criarDetector();
 
-  function $(id) { return document.getElementById(id); }
+// ---------- Ajustes salvos ----------
+function lerLS(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function gravarLS(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+const cfg = {
+  confirmar: lerLS('jarvis_confirmar') !== '0',
+  sens: parseInt(lerLS('jarvis_sens') || '7', 10)
+};
+let token = lerLS('jarvis_token') || '';
+// sensibilidade 1 (difícil de disparar) a 10 (muito sensível)  ->  nível mínimo da palma
+function nivelMinPalmas() { return 0.25 - (cfg.sens - 1) * 0.0222; }
 
-  var token = '';
-  try { token = localStorage.getItem('jarvis_token') || ''; } catch (e) {}
+// ---------- Estado ----------
+let estado = 'parado';          // parado | calibrando | palmas | gravando
+let modoPalmas = false;         // escuta contínua ligada?
+let emCiclo = false;            // está no meio de um pedido?
+let cancelado = false;
+let ctx = null, stream = null, fonte = null, proc = null, mudo = null;
+let gravacao = null, cal = null, controle = null, audioAtual = null, travaTela = null;
+let nivelMedidor = 0;
 
-  // Aceita o token pelo endereço: http://IP:8765/#t=TOKEN
-  if (location.hash.indexOf('#t=') === 0) {
-    token = decodeURIComponent(location.hash.slice(3));
-    try { localStorage.setItem('jarvis_token', token); } catch (e) {}
-    history.replaceState(null, '', location.pathname);
-  }
+// ---------- Tela ----------
+function estadoUI(texto, classe) { const s = $('status'); s.textContent = texto; s.className = classe || ''; }
+function sub(texto) { $('sub').textContent = texto || ''; }
+function msg(tipo, texto) {
+  const d = document.createElement('div');
+  d.className = 'm ' + tipo;
+  d.textContent = (tipo === 'voce' ? 'Você: ' : tipo === 'jarvis' ? 'Jarvis: ' : '') + texto;
+  const c = $('chat'); c.appendChild(d); c.scrollTop = c.scrollHeight;
+}
+function sistema(texto) { msg('sistema', texto); }
+function vibrar(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} }
+function esperar(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+function atualizarBotoes() {
+  $('btn-falar').disabled = emCiclo;
+  $('btn-enviar').disabled = emCiclo;
+  $('btn-cancelar').disabled = !emCiclo;
+  $('btn-escuta').disabled = emCiclo;
+  $('btn-escuta').textContent = modoPalmas ? 'Escutando 2 palmas: LIGADO (toque para desligar)' : 'Escutar 2 palmas: desligado';
+  $('btn-escuta').className = modoPalmas ? 'energia ligada' : 'energia';
+  $('medidor').className = modoPalmas ? 'ligado' : '';
+  $('legenda-medidor').textContent = modoPalmas ? 'Barra azul = volume do microfone. Linha amarela = nível da palma.' : '';
+}
+function mostrarToken(aviso) {
+  $('tela-principal').hidden = true; $('tela-token').hidden = false;
+  if (aviso) $('aviso-token').textContent = aviso;
+}
+function mostrarPrincipal() { $('tela-token').hidden = true; $('tela-principal').hidden = false; }
 
-  var estado = 'livre';   // livre | gravando | enviando | confirmando | falando
-  var stream = null, gravador = null, ctx = null, timer = null;
-  var partes = [], falou = false, cancelou = false, abortador = null;
-  var resolverFala = null, textoPendente = '';
-  var player = $('player');
-
-  var SILENCIO_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
-
-  // ---------- interface ----------
-  var CORES = { livre: 'var(--azul)', gravando: 'var(--verde)', enviando: 'var(--laranja)',
-                confirmando: 'var(--amarelo)', falando: 'var(--ciano)', erro: '#ff5c5c' };
-
-  function setEstado(novo, texto) {
-    estado = novo;
-    var nomes = { livre: 'Pronto', gravando: 'Ouvindo... fale agora', enviando: 'Pensando...',
-                  confirmando: 'Confirme a mensagem', falando: 'Falando...' };
-    var st = $('status');
-    st.textContent = texto || nomes[novo] || '';
-    st.style.color = CORES[novo] || 'var(--azul)';
-    var livre = (novo === 'livre');
-    $('btnEnviar').disabled = !livre;
-    $('campo').disabled = !livre;
-    $('btnCancelar').disabled = livre;
-    $('btnMic').className = (novo === 'gravando') ? 'gravando' : '';
-    if (novo !== 'confirmando') $('confirmar').className = 'oculto';
-  }
-
-  function addMsg(quem, texto) {
-    var d = document.createElement('div');
-    d.className = 'msg ' + quem;
-    var nomes = { voce: 'Você', jarvis: 'Jarvis', sistema: 'Aviso' };
-    d.textContent = nomes[quem] + ': ' + texto;
-    $('chat').appendChild(d);
-    $('chat').scrollTop = $('chat').scrollHeight;
-  }
-
-  function pedirToken(msg) {
-    $('erroToken').textContent = msg || '';
-    $('modalToken').className = '';
-    $('campoToken').focus();
-  }
-
-  // ---------- comunicação com o PC ----------
-  async function chamar(caminho, opcoes) {
-    opcoes = opcoes || {};
-    opcoes.headers = opcoes.headers || {};
-    opcoes.headers['X-Token'] = token;
-    var r = await fetch(caminho, opcoes);
-    var dados = {};
+// ---------- Conversa com o PC ----------
+async function api(caminho, opc, tentativas) {
+  opc = opc || {}; tentativas = tentativas || 8;
+  for (let i = 0; i < tentativas; i++) {
+    controle = new AbortController();
+    const cab = { 'X-Token': token };
+    if (opc.tipo) cab['Content-Type'] = opc.tipo;
+    const r = await fetch(caminho, { method: 'POST', headers: cab, body: opc.corpo, signal: controle.signal });
+    if (r.status === 409) { sub('O PC está ocupado, aguardando...'); await esperar(1500); continue; }
+    let dados = {};
     try { dados = await r.json(); } catch (e) {}
-    dados._status = r.status;
+    sub('');
+    if (r.status === 401) { mostrarToken('Token inválido. Digite de novo.'); throw new Error('Token inválido.'); }
+    if (!r.ok) throw new Error(dados.erro || ('Erro ' + r.status));
     return dados;
   }
-
-  function tratarErro(r) {
-    if (r._status === 401) { pedirToken('Token incorreto ou expirado.'); return; }
-    addMsg('sistema', r.erro || 'Erro desconhecido (código ' + r._status + ').');
+  throw new Error('O PC continua ocupado. Tente de novo em instantes.');
+}
+async function ping() {
+  try {
+    const r = await fetch('/api/ping', { headers: { 'X-Token': token } });
+    if (r.status === 401) { mostrarToken('Token inválido. Digite de novo.'); return false; }
+    const d = await r.json();
+    sub(d.whisper_pronto ? 'Conectado ao PC' : 'Conectado. O Jarvis ainda está carregando...');
+    if (!emCiclo && !modoPalmas) estadoUI('Pronto');
+    return true;
+  } catch (e) {
+    sub('Sem conexão com o PC. Confira o Tailscale e se o Jarvis está aberto.');
+    estadoUI('Sem conexão', 'erro');
+    return false;
   }
+}
+async function transcrever(blob) {
+  const d = await api('/api/transcrever', { corpo: blob, tipo: blob.type });
+  return (d.texto || '').trim();
+}
 
-  async function verificarConexao() {
-    if (!token) { setEstado('livre', 'Sem token'); pedirToken(''); return; }
-    try {
-      var r = await chamar('/api/ping');
-      if (r._status === 200) {
-        setEstado('livre', r.whisper_pronto ? 'Pronto' : 'PC carregando o Whisper...');
-      } else if (r._status === 401) {
-        pedirToken('Token incorreto ou expirado.');
-      } else {
-        setEstado('livre', 'Erro ' + r._status);
-      }
-    } catch (e) {
-      setEstado('livre', 'PC fora de alcance');
-      addMsg('sistema', 'Não consegui falar com o PC. Confira se o Tailscale está ligado e o Jarvis aberto.');
-    }
+// ---------- Áudio: microfone ----------
+async function iniciarMic() {
+  if (stream && stream.getAudioTracks().some(function (t) { return t.readyState === 'live'; })) {
+    if (ctx && ctx.state === 'suspended') await ctx.resume();
+    return;
   }
-
-  // ---------- áudio de saída ----------
-  function liberarAudio() {
-    if (player.dataset.liberado) return;
-    player.dataset.liberado = '1';
-    player.src = SILENCIO_WAV;
-    var p = player.play();
-    if (p && p.catch) p.catch(function () {});
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    throw new Error('Este navegador não liberou o microfone. A página precisa de conexão segura (HTTPS) ou da exceção para este endereço nas configurações do navegador.');
   }
-
-  function base64ParaBlob(b64, tipo) {
-    var bin = atob(b64);
-    var bytes = new Uint8Array(bin.length);
-    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return new Blob([bytes], { type: tipo });
-  }
-
-  function tocar(b64) {
-    return new Promise(function (resolve) {
-      var url = URL.createObjectURL(base64ParaBlob(b64, 'audio/wav'));
-      resolverFala = function () {
-        resolverFala = null;
-        try { player.pause(); } catch (e) {}
-        URL.revokeObjectURL(url);
-        resolve();
-      };
-      setEstado('falando');
-      player.onended = resolverFala;
-      player.onerror = resolverFala;
-      player.src = url;
-      var p = player.play();
-      if (p && p.catch) {
-        p.catch(function () {
-          addMsg('sistema', 'O navegador bloqueou o som. Toque na tela e tente de novo.');
-          if (resolverFala) resolverFala();
-        });
-      }
-    });
-  }
-
-  // ---------- gravação ----------
-  async function iniciarGravacao() {
-    if (estado === 'gravando') { pararGravacao(false); return; }   // segundo toque = enviar
-    if (estado !== 'livre') return;
-    liberarAudio();
-    if (!token) { pedirToken(''); return; }
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
-      addMsg('sistema', 'O navegador não liberou o microfone. A página precisa abrir por HTTPS ' +
-        '(veja a configuração do Tailscale HTTPS ou do chrome://flags).');
-      return;
-    }
-    try {
-      stream = await navigator.mediaDevices.getUserMedia(
-        { audio: { echoCancellation: true, noiseSuppression: true } });
-    } catch (e) {
-      addMsg('sistema', 'Microfone bloqueado. Permita o acesso nas configurações do site.');
-      return;
-    }
-
-    var tipos = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
-    var mime = '';
-    for (var i = 0; i < tipos.length; i++) {
-      if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(tipos[i])) { mime = tipos[i]; break; }
-    }
-    partes = []; falou = false; cancelou = false;
-    gravador = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
-    gravador.ondataavailable = function (e) { if (e.data && e.data.size > 0) partes.push(e.data); };
-    gravador.onstop = aoParar;
-    gravador.start();
-    setEstado('gravando');
-
-    // detector de fim de fala (por volume)
-    var AC = window.AudioContext || window.webkitAudioContext;
-    ctx = new AC();
-    if (ctx.resume) ctx.resume();
-    var fonte = ctx.createMediaStreamSource(stream);
-    var an = ctx.createAnalyser();
-    an.fftSize = 1024;
-    fonte.connect(an);
-    var dados = new Float32Array(an.fftSize);
-    var t0 = Date.now(), tVoz = 0, ruido = 0, amostras = 0;
-    timer = setInterval(function () {
-      an.getFloatTimeDomainData(dados);
-      var soma = 0;
-      for (var k = 0; k < dados.length; k++) soma += dados[k] * dados[k];
-      var nivel = Math.sqrt(soma / dados.length);
-      var agora = Date.now(), dec = agora - t0;
-      if (dec < 400) { ruido = (ruido * amostras + nivel) / (amostras + 1); amostras++; return; }
-      var limiar = Math.max(ruido * LIMIAR_X, LIMIAR_MIN);
-      if (nivel > limiar) { tVoz = agora; falou = true; }
-      if (!falou && dec > ESPERA_FALA_MS) pararGravacao(false);
-      else if (falou && agora - tVoz > SILENCIO_MS) pararGravacao(false);
-      else if (dec > MAXIMO_MS) pararGravacao(false);
-    }, 50);
-  }
-
-  function pararGravacao(descartar) {
-    if (descartar) cancelou = true;
-    if (timer) { clearInterval(timer); timer = null; }
-    if (gravador && gravador.state !== 'inactive') gravador.stop();
-    if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
-    if (ctx) { try { ctx.close(); } catch (e) {} ctx = null; }
-  }
-
-  async function aoParar() {
-    var tipo = (gravador && gravador.mimeType) || 'audio/webm';
-    var blob = new Blob(partes, { type: tipo });
-    if (cancelou) { setEstado('livre'); return; }
-    if (!falou || blob.size < 1000) {
-      addMsg('sistema', 'Não ouvi nada, tente de novo.');
-      setEstado('livre');
-      return;
-    }
-    setEstado('enviando', 'Transcrevendo...');
-    abortador = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-    try {
-      var opc = { method: 'POST', headers: { 'Content-Type': tipo }, body: blob };
-      if (abortador) opc.signal = abortador.signal;
-      var r = await chamar('/api/transcrever', opc);
-      if (r._status !== 200) { tratarErro(r); setEstado('livre'); return; }
-      var texto = (r.texto || '').trim();
-      if (!texto) { addMsg('sistema', 'Não entendi, tente de novo.'); setEstado('livre'); return; }
-      textoPendente = texto;
-      setEstado('confirmando');
-      $('txtConfirmar').textContent = 'Você disse: ' + texto;
-      $('confirmar').className = '';
-    } catch (e) {
-      if (e && e.name === 'AbortError') addMsg('sistema', 'Cancelado.');
-      else addMsg('sistema', 'Sem conexão com o PC. Confira o Tailscale e se o Jarvis está aberto.');
-      setEstado('livre');
-    }
-  }
-
-  // ---------- enviar pergunta ----------
-  async function perguntar(texto) {
-    liberarAudio();
-    addMsg('voce', texto);
-    setEstado('enviando');
-    abortador = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-    try {
-      var opc = { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ texto: texto }) };
-      if (abortador) opc.signal = abortador.signal;
-      var r = await chamar('/api/perguntar', opc);
-      if (r._status === 200 && r.cancelado) {
-        addMsg('sistema', 'Pedido cancelado.');
-      } else if (r._status === 200) {
-        addMsg('jarvis', r.resposta);
-        await tocar(r.audio);
-      } else {
-        tratarErro(r);
-      }
-    } catch (e) {
-      if (e && e.name === 'AbortError') addMsg('sistema', 'Cancelado (o PC pode ter terminado a tarefa mesmo assim).');
-      else addMsg('sistema', 'Sem conexão com o PC. Confira o Tailscale e se o Jarvis está aberto.');
-    }
-    setEstado('livre');
-  }
-
-  function enviarDigitado() {
-    var t = $('campo').value.trim();
-    if (estado !== 'livre' || !t) return;
-    $('campo').value = '';
-    perguntar(t);          // texto digitado vai direto, sem confirmação
-  }
-
-  function cancelar() {
-    if (estado === 'gravando') { pararGravacao(true); }
-    else if (estado === 'falando') { if (resolverFala) resolverFala(); }
-    else if (estado === 'enviando') { if (abortador) abortador.abort(); }
-    else if (estado === 'confirmando') { textoPendente = ''; setEstado('livre'); }
-  }
-
-  // ---------- eventos ----------
-  $('btnMic').addEventListener('click', iniciarGravacao);
-  $('btnCancelar').addEventListener('click', cancelar);
-  $('btnEnviar').addEventListener('click', enviarDigitado);
-  $('campo').addEventListener('keydown', function (e) { if (e.key === 'Enter') enviarDigitado(); });
-  $('btnSim').addEventListener('click', function () {
-    var t = textoPendente; textoPendente = '';
-    if (t) perguntar(t);
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!ctx) ctx = new AC();
+  try { await ctx.resume(); } catch (e) {}
+  pararMic();
+  // Sem filtros do aparelho: eles amorteceriam o estalo das palmas.
+  stream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 }
   });
-  $('btnNao').addEventListener('click', function () {
-    textoPendente = '';
-    addMsg('sistema', 'Mensagem descartada.');
-    setEstado('livre');
+  stream.getAudioTracks().forEach(function (t) {
+    t.onended = function () { if (modoPalmas) sistema('O sistema desligou o microfone. Toque em "Escutar 2 palmas" para religar.'); };
   });
-  $('btnSalvarToken').addEventListener('click', async function () {
-    var t = $('campoToken').value.trim();
-    if (!t) return;
-    token = t;
-    try {
-      var r = await chamar('/api/ping');
-      if (r._status === 200) {
-        try { localStorage.setItem('jarvis_token', token); } catch (e) {}
-        $('modalToken').className = 'oculto';
-        addMsg('sistema', 'Conectado ao Jarvis.');
-        verificarConexao();
-      } else {
-        $('erroToken').textContent = 'Token incorreto.';
-      }
-    } catch (e) {
-      $('erroToken').textContent = 'Não consegui falar com o PC.';
-    }
-  });
+  fonte = ctx.createMediaStreamSource(stream);
+  proc = ctx.createScriptProcessor(512, 1, 1);
+  proc.onaudioprocess = function (e) { aoBloco(e.inputBuffer.getChannelData(0)); };
+  mudo = ctx.createGain(); mudo.gain.value = 0;
+  fonte.connect(proc); proc.connect(mudo); mudo.connect(ctx.destination);
+}
+function pararMic() {
+  try { if (proc) { proc.onaudioprocess = null; proc.disconnect(); } } catch (e) {}
+  try { if (fonte) fonte.disconnect(); } catch (e) {}
+  try { if (mudo) mudo.disconnect(); } catch (e) {}
+  if (stream) stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
+  proc = fonte = mudo = stream = null;
+}
 
-  setEstado('livre', 'Conectando...');
-  verificarConexao();
+function aoBloco(x) {
+  const n = x.length;
+  let soma = 0;
+  for (let i = 0; i < n; i++) soma += x[i] * x[i];
+  const nivel = Math.sqrt(soma / n) + 1e-9;
+  const agora = performance.now();
+  const blocoMs = 1000 * n / (ctx ? ctx.sampleRate : 48000);
+  nivelMedidor = Math.max(nivel, nivelMedidor * 0.93);
+
+  if (estado === 'calibrando' && cal) {
+    cal.niveis.push(nivel);
+    if (agora >= cal.fim) finalizarCal();
+  } else if (estado === 'palmas') {
+    if (detector.processarPalmas(nivel, agora, blocoMs, nivelMinPalmas())) {
+      estado = 'parado';
+      iniciarCiclo('palmas');
+    }
+  } else if (estado === 'gravando' && gravacao && !gravacao.encerrando) {
+    if (detector.processarGravacao(gravacao.g, nivel, agora)) {
+      gravacao.encerrando = true;
+      try { gravacao.rec.stop(); } catch (e) {}
+    }
+  }
+}
+
+function medirRuido(ms) {
+  return new Promise(function (resolve) {
+    cal = { niveis: [], fim: performance.now() + ms, resolve: resolve };
+    estado = 'calibrando';
+    setTimeout(function () { if (cal && cal.resolve === resolve) finalizarCal(); }, ms + 1500);  // microfone mudo: não trava
+  });
+}
+function finalizarCal() {
+  if (!cal) return;
+  detector.definirRuido(cal.niveis);
+  const r = cal.resolve; cal = null; estado = 'parado'; r();
+}
+
+// Grava até o silêncio. Devolve o áudio (Blob) ou null se ninguém falou / foi cancelado.
+function gravarFala(p) {
+  return new Promise(function (resolve) {
+    const tipo = TIPOS.filter(function (t) { return window.MediaRecorder && MediaRecorder.isTypeSupported(t); })[0] || '';
+    let rec;
+    try { rec = tipo ? new MediaRecorder(stream, { mimeType: tipo }) : new MediaRecorder(stream); }
+    catch (e) { sistema('Não consegui gravar: ' + e.message); resolve(null); return; }
+    const pedacos = [];
+    const g = detector.novaGravacao(performance.now(), p.espera, p.silencio, p.maximo);
+    const obj = { rec: rec, g: g, encerrando: false };
+    rec.ondataavailable = function (ev) { if (ev.data && ev.data.size) pedacos.push(ev.data); };
+    rec.onstop = function () {
+      gravacao = null; estado = 'parado';
+      const ok = g.fala && !cancelado && pedacos.length;
+      resolve(ok ? new Blob(pedacos, { type: rec.mimeType || tipo || 'audio/webm' }) : null);
+    };
+    gravacao = obj; estado = 'gravando';
+    rec.start();
+  });
+}
+
+function tocar(b64) {
+  return new Promise(function (resolve) {
+    const bin = atob(b64); const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
+    const a = new Audio(url);
+    audioAtual = a;
+    const fim = function () { audioAtual = null; URL.revokeObjectURL(url); resolve(); };
+    a.onended = fim; a.onerror = fim;
+    a.play().catch(fim);
+  });
+}
+
+// ---------- Tela ligada (para a escuta por palmas) ----------
+async function ligarTela() {
+  try {
+    if ('wakeLock' in navigator) {
+      travaTela = await navigator.wakeLock.request('screen');
+      travaTela.addEventListener('release', function () { travaTela = null; });
+      return true;
+    }
+  } catch (e) {}
+  return false;
+}
+function soltarTela() { if (travaTela) { travaTela.release().catch(function () {}); travaTela = null; } }
+
+// ---------- Fluxo de um pedido ----------
+async function rodar(fn) {
+  if (emCiclo) return;
+  emCiclo = true; cancelado = false;
+  if (estado === 'palmas') estado = 'parado';
+  atualizarBotoes();
+  try { await fn(); }
+  catch (e) { if (e && e.name !== 'AbortError') sistema('Erro: ' + (e.message || e)); }
+  finally {
+    emCiclo = false; controle = null;
+    const foiCancelado = cancelado; cancelado = false;
+    if (foiCancelado) sistema('Cancelado.');
+    if (modoPalmas && stream) {
+      estadoUI('Aguardando 2 palmas...', 'palmas');
+      await medirRuido(400);
+      if (modoPalmas && !emCiclo) { detector.reiniciarPalmas(performance.now()); estado = 'palmas'; }
+    } else {
+      estado = 'parado'; pararMic();
+      estadoUI('Pronto');
+    }
+    atualizarBotoes();
+  }
+}
+
+function iniciarCiclo(origem) {
+  return rodar(async function () {
+    if (origem === 'botao') { await iniciarMic(); await medirRuido(500); }
+    if (cancelado) return;
+    estadoUI('Ouvindo... fale agora', 'ok'); vibrar(60);
+    const blob = await gravarFala({ espera: 6000, silencio: 1000, maximo: 20000 });
+    if (cancelado) return;
+    if (!blob) { sistema('Não ouvi nada, tente de novo.'); return; }
+    estadoUI('Entendendo...', 'pensando');
+    const texto = await transcrever(blob);
+    if (cancelado) return;
+    if (!texto) { sistema('Não entendi, tente de novo.'); return; }
+    msg('voce', texto);
+    if (cfg.confirmar) {
+      const decisao = await confirmarPorVoz(texto);
+      if (cancelado) return;
+      if (decisao === null) { sistema('Não entendi a resposta. Mensagem descartada.'); return; }
+      if (decisao === false) { sistema('Mensagem descartada.'); return; }
+    }
+    await enviar(texto);
+  });
+}
+
+// Pergunta em voz alta e escuta sim ou não. true, false ou null (sem resposta clara).
+async function confirmarPorVoz(texto) {
+  const lido = texto.length > 300 ? texto.slice(0, 300) + '...' : texto;
+  let frase = 'Você disse: ' + lido + '. Posso enviar?';
+  for (let i = 0; i < 2; i++) {
+    estadoUI('Confirmando...', 'falando');
+    sistema(i === 0 ? 'Posso enviar? Diga sim ou não.' : 'Não entendi. Diga sim ou não.');
+    const f = await api('/api/falar', { corpo: JSON.stringify({ texto: frase }), tipo: 'application/json' });
+    if (cancelado) return null;
+    await tocar(f.audio);
+    if (cancelado) return null;
+    await esperar(400);                                  // deixa o eco da própria voz passar
+    estadoUI('Diga sim ou não...', 'ok'); vibrar(40);
+    const blob = await gravarFala({ espera: 5000, silencio: 800, maximo: 6000 });
+    if (cancelado) return null;
+    if (blob) {
+      estadoUI('Entendendo...', 'pensando');
+      const r = await api('/api/confirmar', { corpo: blob, tipo: blob.type });
+      if (r.resposta === 'sim') return true;
+      if (r.resposta === 'nao') return false;
+    }
+    frase = 'Não entendi. Diga sim para enviar ou não para cancelar.';
+  }
+  return null;
+}
+
+async function enviar(texto) {
+  estadoUI('Pensando...', 'pensando');
+  const d = await api('/api/perguntar', { corpo: JSON.stringify({ texto: texto }), tipo: 'application/json' });
+  if (d.cancelado) { sistema('Pedido cancelado.'); return; }
+  msg('jarvis', d.resposta);
+  if (d.audio && !cancelado) { estadoUI('Falando...', 'falando'); await tocar(d.audio); }
+}
+
+function cancelarTudo() {
+  if (!emCiclo) return;
+  cancelado = true;
+  if (controle) controle.abort();
+  if (audioAtual) { audioAtual.pause(); audioAtual.dispatchEvent(new Event('ended')); }
+  if (gravacao && !gravacao.encerrando) { gravacao.encerrando = true; try { gravacao.rec.stop(); } catch (e) {} }
+  if (cal) cal.fim = 0;
+}
+
+// ---------- Escuta por palmas ----------
+async function alternarEscuta() {
+  if (emCiclo) return;
+  if (modoPalmas) {
+    modoPalmas = false; estado = 'parado'; pararMic(); soltarTela();
+    estadoUI('Pronto'); sistema('Escuta por palmas desligada.'); atualizarBotoes();
+    return;
+  }
+  try { await iniciarMic(); }
+  catch (e) { sistema(e.message || String(e)); return; }
+  modoPalmas = true; atualizarBotoes();
+  estadoUI('Calibrando o ambiente...', 'aviso');
+  const tela = await ligarTela();
+  sistema(tela
+    ? 'Escuta ligada. Bata duas palmas para falar. Deixe esta página aberta; a tela fica acesa.'
+    : 'Escuta ligada, mas este navegador não segura a tela acesa. Desative o desligamento automático da tela nas configurações do celular.');
+  await medirRuido(600);
+  if (modoPalmas && !emCiclo) {
+    detector.reiniciarPalmas(performance.now()); estado = 'palmas';
+    estadoUI('Aguardando 2 palmas...', 'palmas');
+  }
+}
+
+// O Android desliga o microfone de páginas em segundo plano. Ao voltar, religamos.
+document.addEventListener('visibilitychange', async function () {
+  if (document.hidden) {
+    if (modoPalmas) sub('Em segundo plano o celular desliga o microfone.');
+    return;
+  }
+  ping();
+  if (modoPalmas && !emCiclo) {
+    try {
+      await iniciarMic(); await ligarTela(); await medirRuido(500);
+      if (modoPalmas && !emCiclo) { detector.reiniciarPalmas(performance.now()); estado = 'palmas'; estadoUI('Aguardando 2 palmas...', 'palmas'); }
+    } catch (e) { sistema(e.message || String(e)); }
+  }
+});
+
+setInterval(function () {
+  if (!modoPalmas) return;
+  const lim = detector.limiarPalma(nivelMinPalmas());
+  $('barra').style.width = Math.min(100, nivelMedidor / 0.5 * 100) + '%';
+  $('marca').style.left = Math.min(100, lim / 0.5 * 100) + '%';
+  $('barra').className = nivelMedidor > lim ? 'alta' : '';
+}, 100);
+
+// ---------- Botões ----------
+$('btn-falar').addEventListener('click', function () { iniciarCiclo('botao'); });
+$('btn-cancelar').addEventListener('click', cancelarTudo);
+$('btn-escuta').addEventListener('click', alternarEscuta);
+$('form-texto').addEventListener('submit', function (ev) {
+  ev.preventDefault();
+  const t = $('texto').value.trim();
+  if (!t || emCiclo) return;
+  $('texto').value = '';
+  rodar(async function () { msg('voce', t); await enviar(t); });
+});
+$('opt-confirmar').checked = cfg.confirmar;
+$('opt-confirmar').addEventListener('change', function () { cfg.confirmar = this.checked; gravarLS('jarvis_confirmar', this.checked ? '1' : '0'); });
+$('opt-sens').value = String(cfg.sens);
+$('opt-sens').addEventListener('input', function () { cfg.sens = parseInt(this.value, 10); gravarLS('jarvis_sens', String(cfg.sens)); });
+$('btn-token-trocar').addEventListener('click', function () { mostrarToken('Digite o novo token.'); });
+$('btn-entrar').addEventListener('click', async function () {
+  const t = $('token').value.trim();
+  if (!t) return;
+  token = t; gravarLS('jarvis_token', t); $('token').value = '';
+  mostrarPrincipal();
+  await ping();
+});
+
+// ---------- Início ----------
+atualizarBotoes();
+if (!token) { mostrarToken(); estadoUI('Jarvis'); }
+else { mostrarPrincipal(); ping(); }
+
 })();
+}
+
+// Permite testar o núcleo no Node.
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { criarDetector, JANELA_MIN_MS, JANELA_MAX_MS, GUARDA_MS };
+}
 </script>
 </body>
 </html>

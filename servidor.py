@@ -2,6 +2,8 @@
 import base64, hmac, json, os, secrets, socket, subprocess, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from confirmacao import interpretar_resposta
+
 # ---------- AJUSTES ----------
 PORTA = 8765
 IP_TAILSCALE = ""            # deixe vazio para detectar sozinho (ex.: "100.84.23.117")
@@ -142,6 +144,10 @@ def criar_handler(app, token):
             try:
                 if caminho == "/api/transcrever":
                     self._transcrever(corpo)
+                elif caminho == "/api/confirmar":
+                    self._transcrever(corpo, confirmar=True)
+                elif caminho == "/api/falar":
+                    self._falar(corpo)
                 elif caminho == "/api/perguntar":
                     self._perguntar(corpo)
                 else:
@@ -149,24 +155,50 @@ def criar_handler(app, token):
             except Exception as e:
                 self._json(500, {"erro": f"erro no PC: {e}"})
 
-        def _transcrever(self, corpo):
+        def _transcrever(self, corpo, confirmar=False):
+            """confirmar=True: é a resposta de 'posso enviar?'. Devolve também sim/nao/indefinido."""
             ext = extensao(self.headers.get("Content-Type", ""))
             tmp = tempfile.NamedTemporaryFile(delete=False, suffix=ext)
             try:
                 tmp.write(corpo)
                 tmp.close()
-                estado, texto = app.remoto_transcrever(tmp.name)
+                # resposta curta (sim/não) não passa pelo filtro de voz, igual ao PC
+                estado, texto = app.remoto_transcrever(tmp.name, vad=not confirmar)
             finally:
                 try:
                     os.remove(tmp.name)
                 except OSError:
                     pass
             if estado == "ok":
-                self._json(200, {"texto": texto})
+                if confirmar:
+                    decisao = interpretar_resposta(texto)
+                    resposta = "sim" if decisao is True else "nao" if decisao is False else "indefinido"
+                    self._json(200, {"texto": texto, "resposta": resposta})
+                else:
+                    self._json(200, {"texto": texto})
             elif estado == "ocupado":
                 self._json(409, {"erro": "O PC está ocupado. Tente de novo em instantes."})
             else:
                 self._json(503, {"erro": "O Jarvis ainda está carregando o Whisper."})
+
+        def _falar(self, corpo):
+            """Gera só a voz de uma frase (o celular usa para perguntar 'posso enviar?')."""
+            try:
+                dados = json.loads(corpo.decode("utf-8"))
+                texto = str(dados.get("texto", "")).strip()
+            except Exception:
+                self._json(400, {"erro": "pedido inválido"})
+                return
+            if not texto:
+                self._json(400, {"erro": "texto vazio"})
+                return
+            estado, mensagem, audio = app.remoto_falar(texto[:400])
+            if estado == "ok":
+                self._json(200, {"audio": base64.b64encode(audio).decode("ascii")})
+            elif estado == "ocupado":
+                self._json(409, {"erro": "O PC está ocupado. Tente de novo em instantes."})
+            else:
+                self._json(500, {"erro": mensagem or "erro desconhecido"})
 
         def _perguntar(self, corpo):
             try:
