@@ -1,8 +1,11 @@
 """Servidor do Jarvis para o celular. Roda dentro do jarvis_gui.py (usa o mesmo Whisper)."""
 import base64, hmac, json, os, secrets, socket, subprocess, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import quote
 
 from confirmacao import interpretar_resposta
+import criador
 
 # ---------- AJUSTES ----------
 PORTA = 8765
@@ -75,6 +78,9 @@ def extensao(tipo):
 
 
 def criar_handler(app, token):
+    downloads_pendentes = {}
+    downloads_lock = threading.Lock()
+
     class Handler(BaseHTTPRequestHandler):
         server_version = "Jarvis"
 
@@ -150,6 +156,8 @@ def criar_handler(app, token):
                     self._falar(corpo)
                 elif caminho == "/api/perguntar":
                     self._perguntar(corpo)
+                elif caminho == "/api/baixar":
+                    self._baixar(corpo)
                 else:
                     self._json(404, {"erro": "não encontrado"})
             except Exception as e:
@@ -211,16 +219,69 @@ def criar_handler(app, token):
                 self._json(400, {"erro": "texto vazio"})
                 return
             texto = texto[:500]
-            estado, resposta, audio = app.remoto_perguntar(texto)
+            estado, resposta, audio, caminho = app.remoto_perguntar(texto)
             if estado == "ok":
-                self._json(200, {"resposta": resposta,
-                                 "audio": base64.b64encode(audio).decode("ascii")})
+                dados = {"resposta": resposta,
+                         "audio": base64.b64encode(audio).decode("ascii")}
+                if caminho is not None:
+                    arquivo = Path(caminho).resolve()
+                    pasta = Path(criador.PASTA_SAIDA).resolve()
+                    if (arquivo.parent != pasta or arquivo.suffix.lower() != ".py"
+                            or not arquivo.is_file() or arquivo.stat().st_size > 2 * 1024 * 1024):
+                        raise ValueError("arquivo Python fora da pasta permitida ou grande demais")
+                    agora = time.monotonic()
+                    with downloads_lock:
+                        for chave, item in list(downloads_pendentes.items()):
+                            if item[1] <= agora:
+                                downloads_pendentes.pop(chave, None)
+                        identificador = secrets.token_urlsafe(24)
+                        downloads_pendentes[identificador] = (arquivo, agora + 600)
+                    dados["arquivo"] = {"id": identificador, "nome": arquivo.name}
+                self._json(200, dados)
             elif estado == "cancelado":
                 self._json(200, {"cancelado": True})
             elif estado == "ocupado":
                 self._json(409, {"erro": "O PC está ocupado. Tente de novo em instantes."})
             else:
                 self._json(500, {"erro": resposta or "erro desconhecido"})
+
+        def _baixar(self, corpo):
+            try:
+                dados = json.loads(corpo.decode("utf-8"))
+                identificador = str(dados.get("id", ""))
+            except Exception:
+                self._json(400, {"erro": "pedido de download inválido"})
+                return
+            if dados.get("cancelar") is True:
+                with downloads_lock:
+                    downloads_pendentes.pop(identificador, None)
+                self._json(200, {"ok": True})
+                return
+            agora = time.monotonic()
+            with downloads_lock:
+                item = downloads_pendentes.pop(identificador, None)
+            if not item or item[1] <= agora:
+                self._json(404, {"erro": "Esse download expirou. Peça o arquivo de novo."})
+                return
+            arquivo = item[0].resolve()
+            pasta = Path(criador.PASTA_SAIDA).resolve()
+            if (arquivo.parent != pasta or arquivo.suffix.lower() != ".py"
+                    or not arquivo.is_file() or arquivo.stat().st_size > 2 * 1024 * 1024):
+                self._json(404, {"erro": "arquivo indisponível"})
+                return
+            with arquivo.open("rb") as f:
+                conteudo = f.read(2 * 1024 * 1024 + 1)
+            if len(conteudo) > 2 * 1024 * 1024:
+                self._json(413, {"erro": "arquivo grande demais"})
+                return
+            nome = quote(arquivo.name, safe="")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(conteudo)))
+            self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + nome)
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(conteudo)
 
     return Handler
 

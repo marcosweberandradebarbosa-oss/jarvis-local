@@ -30,6 +30,10 @@
     border-radius: 12px; padding: 12px; font-size: 16px; line-height: 1.4; }
   .m { margin: 0 0 12px; word-wrap: break-word; white-space: pre-wrap; }
   .m.voce { color: #9ad1ff; } .m.jarvis { color: #fff; } .m.sistema { color: #ff9f9f; font-size: 14px; }
+  .m.download-card { padding: 10px; border: 1px solid var(--borda); border-radius: 10px; background: #11161c; }
+  .download-acoes { display: flex; gap: 8px; margin-top: 10px; }
+  .download-acoes button { padding: 9px 14px; background: #1d6aa8; font-weight: 600; }
+  .download-acoes .recusar { background: #232a33; }
   #medidor { display: none; position: relative; height: 12px; margin: 10px 2px 0;
     background: var(--painel); border: 1px solid var(--borda); border-radius: 6px; overflow: hidden; }
   #medidor.ligado { display: block; }
@@ -492,6 +496,75 @@ async function enviar(texto) {
   if (d.cancelado) { sistema('Pedido cancelado.'); return; }
   msg('jarvis', d.resposta);
   if (d.audio && !cancelado) { estadoUI('Falando...', 'falando'); await tocar(d.audio); }
+  if (d.arquivo && !cancelado) perguntarDownload(d.arquivo);
+}
+
+function perguntarDownload(arquivo) {
+  const card = document.createElement('div');
+  card.className = 'm download-card';
+  const pergunta = document.createElement('div');
+  pergunta.textContent = 'Quer baixar ' + arquivo.nome + ' para este celular?';
+  const acoes = document.createElement('div');
+  acoes.className = 'download-acoes';
+  const baixar = document.createElement('button');
+  baixar.type = 'button';
+  baixar.textContent = 'Baixar';
+  const recusar = document.createElement('button');
+  recusar.type = 'button';
+  recusar.className = 'recusar';
+  recusar.textContent = 'Não, obrigado';
+  baixar.addEventListener('click', async function () {
+    baixar.disabled = true;
+    recusar.disabled = true;
+    try {
+      const r = await fetch('/api/baixar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Token': token },
+        body: JSON.stringify({ id: arquivo.id })
+      });
+      if (r.status === 401) {
+        mostrarToken('Token inválido. Digite de novo.');
+        throw new Error('Token inválido.');
+      }
+      if (!r.ok) {
+        let dados = {};
+        try { dados = await r.json(); } catch (e) {}
+        throw new Error(dados.erro || 'Não consegui baixar o arquivo.');
+      }
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = arquivo.nome;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+      pergunta.textContent = 'Download iniciado: ' + arquivo.nome;
+      sistema('O arquivo Python foi baixado. Revise o código antes de executar.');
+      acoes.remove();
+    } catch (e) {
+      baixar.disabled = false;
+      recusar.disabled = false;
+      sistema(e.message || 'Erro ao baixar o arquivo.');
+    }
+  });
+  recusar.addEventListener('click', function () {
+    pergunta.textContent = 'Tudo bem. O arquivo continua salvo no PC.';
+    acoes.remove();
+    fetch('/api/baixar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Token': token },
+      body: JSON.stringify({ id: arquivo.id, cancelar: true })
+    }).catch(function () {});
+  });
+  acoes.appendChild(baixar);
+  acoes.appendChild(recusar);
+  card.appendChild(pergunta);
+  card.appendChild(acoes);
+  const chat = $('chat');
+  chat.appendChild(card);
+  chat.scrollTop = chat.scrollHeight;
 }
 
 function cancelarTudo() {

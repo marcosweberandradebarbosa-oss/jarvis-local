@@ -824,17 +824,38 @@ class JarvisApp(ctk.CTk):
 
     def remoto_perguntar(self, texto):
         if not self.reservar():
-            return "ocupado", None, None
+            return "ocupado", None, None, None
         try:
             self.fila.put(("chat", "voce", f"[celular] {texto}"))
             self.fila.put(("status", "Celular: pensando...", None))
             resposta = None
+            caminho_download = None
             if documentos.parece_pedido(texto):
                 resposta = "Por segurança, a análise de arquivos só funciona no PC."
             elif lembretes.parece_pedido(texto):
                 resposta = "Alarmes e lembretes só funcionam pelo PC."
-            elif criador.parece_pedido(texto):
-                resposta = "Criar arquivos só funciona pelo PC."
+            else:
+                plano = criador.interpretar(texto, self.historico)
+                if plano is not None:
+                    if plano.get("acao") == "erro":
+                        resposta = plano["texto"]
+                    elif plano.get("formato") != "py":
+                        resposta = "Pelo celular, por enquanto eu consigo criar arquivos Python (.py)."
+                    else:
+                        self.fila.put(("status", "Escrevendo o arquivo...", None))
+                        conteudo = self.escrever_codigo_com_ia(plano["ia"] or texto)
+                        if not conteudo:
+                            resposta = "Não consegui gerar o código. Confira se o Ollama está aberto."
+                        elif self.cancelado:
+                            self.fila.put(("chat", "sistema", "Pedido do celular cancelado."))
+                            return "cancelado", None, None, None
+                        else:
+                            caminho_download, aviso = criador.criar(plano, conteudo)
+                            resposta = f"Criei o arquivo {caminho_download.name}. Quer baixar para o celular?"
+                            if aviso:
+                                resposta += " " + aviso
+                elif criador.parece_pedido(texto):
+                    resposta = "Pelo celular, por enquanto eu consigo criar arquivos Python (.py)."
             if resposta is None:
                 resposta = tentar_info(texto)
             if resposta is None:
@@ -843,18 +864,35 @@ class JarvisApp(ctk.CTk):
                 resposta = self.pensar(texto)
             if self.cancelado:
                 self.fila.put(("chat", "sistema", "Pedido do celular cancelado."))
-                return "cancelado", None, None
+                return "cancelado", None, None, None
             resposta = resposta or "Não tenho uma resposta para isso."
             self.fila.put(("chat", "jarvis", resposta))
             caminho = self.gerar_voz(resposta, "fala_celular.wav")
             with open(caminho, "rb") as f:
                 audio = f.read()
-            return "ok", resposta, audio
+            return "ok", resposta, audio, caminho_download
         except Exception as e:
             self.fila.put(("chat", "sistema", f"Erro no pedido do celular: {e}"))
-            return "erro", str(e), None
+            return "erro", str(e), None, None
         finally:
             self.liberar()
+
+    def escrever_codigo_com_ia(self, pedido):
+        """Gera código Python como texto; nunca o executa."""
+        msgs = [{"role": "system", "content":
+                 "Você é um gerador de arquivos Python 3.11. Responda SOMENTE com o código Python "
+                 "completo, sem introdução, comentários fora do código ou cercas markdown. "
+                 "Use nomes e mensagens em português do Brasil. Inclua validações simples e trate "
+                 "erros previsíveis. Não tente executar comandos do sistema nem baixar conteúdo."},
+                {"role": "user", "content": pedido}]
+        try:
+            r = requests.post("http://localhost:11434/api/chat", json={
+                "model": MODELO_IA, "messages": msgs, "stream": False, "keep_alive": "10m",
+                "options": {"num_ctx": NUM_CTX, "temperature": 0.2, "num_predict": 1800}},
+                timeout=900).json()
+            return criador.limpar_resposta_ia(r["message"]["content"])
+        except Exception:
+            return ""
 
 if __name__ == "__main__":
     JarvisApp().mainloop()
