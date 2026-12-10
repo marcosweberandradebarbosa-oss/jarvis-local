@@ -101,7 +101,7 @@ def cores_do_cometa(cor, anel, n=14):
 def parametros_animacao(perimetro):
     """(comprimento do cometa, nº de cometas, velocidade em px/s)."""
     comprimento = min(170.0, perimetro * 0.32)
-    cometas = 2 if perimetro > 420 else 1
+    cometas = 1
     volta = max(1.8, min(4.5, perimetro / 320.0))       # segundos por volta
     return comprimento, cometas, perimetro / volta
 
